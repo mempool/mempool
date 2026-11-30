@@ -7,7 +7,7 @@ import cpfpRepository from '../repositories/CpfpRepository';
 import { RowDataPacket } from 'mysql2';
 
 class DatabaseMigration {
-  private static currentVersion = 114;
+  private static currentVersion = 115;
   private queryTimeout = 3600_000;
   private statisticsAddedIndexed = false;
   private uniqueLogs: string[] = [];
@@ -1276,6 +1276,11 @@ class DatabaseMigration {
         }
       }
       await this.updateToSchemaVersion(114);
+    }
+
+    if (databaseSchemaVersion < 115) {
+      await this.$executeQuery('ALTER TABLE `blocks` ADD INDEX `reward_stats` (`stale`, `height`, `reward`, `fees`, `tx_count`), DROP INDEX `stale`');
+      await this.updateToSchemaVersion(115);
     }
   }
 
