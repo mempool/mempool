@@ -553,10 +553,27 @@ export const HASH_OPS = [0xa6, 0xa7, 0xa8, 0xa9, 0xaa]; // RIPEMD160, SHA1, SHA2
 
 const SIG_OPS = [0xac, 0xad, 0xba]; // CHECKSIG, CHECKSIGVERIFY, CHECKSIGADD
 
+const MAX_POINT_CHECKS = 1000;
+
+// isPoint for a key-shaped push (data), remembered per value in checked. Past MAX_POINT_CHECKS distinct values it
+// answers false without checking, so a script full of key-shaped pushes can't block the page
+function isPointCached(data: string, checked: Map<string, boolean>): boolean {
+  let result = checked.get(data);
+  if (result === undefined) {
+    if (checked.size >= MAX_POINT_CHECKS) {
+      return false;
+    }
+    result = isPoint(data);
+    checked.set(data, result);
+  }
+  return result;
+}
+
 function labelPushes(program: ScriptProgram): ScriptProgram {
   if (!withinBudget(program)) {
     return program;
   }
+  const checked = new Map<string, boolean>();
   program.ops.forEach((op, i) => {
     const data = op.data;
     if (op.label || !data) {
@@ -564,7 +581,7 @@ function labelPushes(program: ScriptProgram): ScriptProgram {
     }
     if (isDERSig(data) || (program.tapscript && op.code === null && (data.length === 128 || data.length === 130))) {
       op.label = pushLabels.signature;
-    } else if (((data.length === 66 || data.length === 130) && isPoint(data))
+    } else if (((data.length === 66 || data.length === 130) && isPointCached(data, checked))
       || (program.tapscript && data.length === 64 && SIG_OPS.includes(program.ops[i + 1]?.code))) {
       op.label = pushLabels.publicKey;
     } else if (HASH_OPS.includes(program.ops[i - 1]?.code)) {

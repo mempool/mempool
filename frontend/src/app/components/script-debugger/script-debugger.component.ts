@@ -77,6 +77,7 @@ const INNER_GAP = 8; // space below a nested box
 const STACK_DRAWN = 25; // stack items drawn from the top (the pane shows ~10); "+N more" draws the rest on demand
 const RENDER_MARGIN = 2000; // px drawn above and below the visible part of the script pane: generous, so fast scrolling doesn't outrun it
 const INDENT = 16; // per IF / NOTIF nesting level, like code
+const MAX_INDENT_LEVELS = 20;
 const BOX_GAP = 18;
 // block sizes: desktop, mobile; charW is a fallback estimate of the bold block font's character width when text can't be measured (SSR)
 const SIZES = {
@@ -88,6 +89,10 @@ const CHIP_H = 24;
 const CHIP_FONT = 12;
 const FOLD_MIN = 6; // fold runs of this many not-executed ops (inscription envelopes)
 const TOOLTIP_HEX_MAX = 600;
+const TOOLTIP_GAP = 28;
+const TOOLTIP_MARGIN = 12;
+const TOOLTIP_ROOM = 560;
+const MARKER_MIN_X = PAD + BOX_PAD + 4 * INDENT;
 // icon next to a stack item whose value was recognised
 const LABEL_ICONS = new Map([
   [pushLabels.signature, 'signature'],
@@ -154,6 +159,10 @@ export class ScriptDebuggerComponent implements OnChanges, AfterViewInit, AfterV
   blockByOp = new Map<number, Block>();
   svgWidth = 0;
   svgHeight = 0;
+  private contentWidth = 0;
+  private maxMarkerX = 0;
+  private paneWidth = 0;
+  private resizeObserver: ResizeObserver | undefined;
   index = 0;
 
   mainView: StackView = { pending: [], read: [], rest: [] };
@@ -201,6 +210,10 @@ export class ScriptDebuggerComponent implements OnChanges, AfterViewInit, AfterV
     zone.runOutsideAngular(() => {
       host.nativeElement.addEventListener('keydown', this.onKeydown);
       host.nativeElement.addEventListener('scroll', this.onScroll, { capture: true, passive: true }); // scroll doesn't bubble
+      if (typeof ResizeObserver !== 'undefined') {
+        this.resizeObserver = new ResizeObserver(this.onResize);
+        this.resizeObserver.observe(host.nativeElement);
+      }
     });
   }
 
@@ -217,11 +230,13 @@ export class ScriptDebuggerComponent implements OnChanges, AfterViewInit, AfterV
     this.destroyed = true;
     this.host.nativeElement.removeEventListener('keydown', this.onKeydown);
     this.host.nativeElement.removeEventListener('scroll', this.onScroll, { capture: true });
+    this.resizeObserver?.disconnect();
     cancelAnimationFrame(this.windowFrame);
   }
 
   private onKeydown = (event: KeyboardEvent): void => {
-    if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') {
+    const hasModifier = event.altKey || event.ctrlKey || event.metaKey || event.shiftKey;
+    if (hasModifier || (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft')) {
       return;
     }
     event.preventDefault();
@@ -233,6 +248,18 @@ export class ScriptDebuggerComponent implements OnChanges, AfterViewInit, AfterV
       this.prev();
     }
     this.cd.detectChanges();
+  };
+
+  private onResize = (): void => {
+    const pane = this.scriptPane?.nativeElement;
+    const anchor = this.anchor;
+    if (!pane || !anchor || this.destroyed || pane.clientWidth === this.paneWidth) {
+      return;
+    }
+    this.fitCanvas(pane);
+    pane.scrollTo({ left: this.scrollLeftFor(pane, anchor.x) });
+    this.cd.detectChanges();
+    this.positionTooltip();
   };
 
   private onScroll = (event: Event): void => {
@@ -568,6 +595,7 @@ export class ScriptDebuggerComponent implements OnChanges, AfterViewInit, AfterV
 
     let y = PAD;
     let maxRight = 0;
+    let maxIndent = 0;
     let i = 0;
     while (i < ops.length) {
       const section = ops[i].section;
@@ -601,13 +629,17 @@ export class ScriptDebuggerComponent implements OnChanges, AfterViewInit, AfterV
           depth = Math.max(0, depth - 1);
           level = depth;
         }
-        block.x += level * INDENT;
+        const indent = Math.min(level, MAX_INDENT_LEVELS) * INDENT;
+        block.x += indent;
+        maxIndent = Math.max(maxIndent, indent);
         if (code === OP_IF || code === OP_NOTIF) {
           depth++;
           openIfs.push(block);
         } else if (code === OP_ENDIF && openIfs.length) {
           const ifBlock = openIfs.pop();
-          this.guides.push({ x: ifBlock.x + 8, y1: ifBlock.y + this.blockH, y2: block.y });
+          if (level < MAX_INDENT_LEVELS) {
+            this.guides.push({ x: ifBlock.x + 8, y1: ifBlock.y + this.blockH, y2: block.y });
+          }
         }
         if (op.inner) {
           y += INNER_LABEL_GAP + INNER_PAD;
@@ -648,7 +680,9 @@ export class ScriptDebuggerComponent implements OnChanges, AfterViewInit, AfterV
     for (const chip of this.chips) {
       maxRight = Math.max(maxRight, chip.x + chip.width);
     }
-    this.svgWidth = maxRight + PAD;
+    this.contentWidth = maxRight + PAD;
+    this.maxMarkerX = PAD + BOX_PAD + maxIndent;
+    this.svgWidth = this.contentWidth;
     this.svgHeight = y - BOX_GAP + PAD;
     this.updateWindow();
   }
@@ -703,28 +737,61 @@ export class ScriptDebuggerComponent implements OnChanges, AfterViewInit, AfterV
     return { ops, x: PAD + BOX_PAD, y, width: hexW + this.textWidth(name) + 20, hexW, hex, name, category, notExecuted };
   }
 
+  ngAfterViewChecked(): void {
+    this.positionTooltip();
+  }
+
+  private positionTooltip(): void {
+    const tooltip = this.tooltipEl?.nativeElement;
+    const pane = this.scriptPane?.nativeElement;
+    const anchor = this.anchor;
+    if (tooltip && pane && anchor) {
+      const left = this.placeTooltip(tooltip, pane, anchor);
+      const edge = this.scrollLeftFor(pane, anchor.x) + pane.clientWidth;
+      tooltip.style.setProperty('--room', `${edge - left - TOOLTIP_MARGIN}px`);
+      this.placeTooltip(tooltip, pane, anchor);
+    }
+  }
+
   // centre the tooltip on its block (but never past the top or bottom of the content) once its new content is rendered, so it doesn't jump,
   // and put it just right of the blocks and chips its height overlaps (covering a dashed box border is fine), not the widest part of the whole script
-  ngAfterViewChecked(): void {
-    const tooltip = this.tooltipEl?.nativeElement;
-    const anchor = this.anchor;
-    if (tooltip && anchor) {
-      const bottom = Math.max(this.svgHeight, this.scriptPane?.nativeElement.clientHeight ?? 0) - 8;
-      const top = Math.max(8, Math.min(anchor.y + anchor.h / 2 - tooltip.offsetHeight / 2, bottom - tooltip.offsetHeight));
-      const end = top + tooltip.offsetHeight;
-      let right = anchor.x;
-      for (const block of this.visibleBlocks) {
-        if (block.y < end && block.y + this.blockH > top) {
-          right = Math.max(right, block.x + block.width);
-        }
+  private placeTooltip(tooltip: HTMLElement, pane: HTMLElement, anchor: { x: number, y: number, h: number }): number {
+    const bottom = Math.max(this.svgHeight, pane.clientHeight) - 8;
+    const top = Math.max(8, Math.min(anchor.y + anchor.h / 2 - tooltip.offsetHeight / 2, bottom - tooltip.offsetHeight));
+    const end = top + tooltip.offsetHeight;
+    let right = anchor.x;
+    for (const block of this.visibleBlocks) {
+      if (block.y < end && block.y + this.blockH > top) {
+        right = Math.max(right, block.x + block.width);
       }
-      for (const chip of this.chips) {
-        if (chip.y < end && chip.y + CHIP_H > top) {
-          right = Math.max(right, chip.x + chip.width);
-        }
+    }
+    for (const chip of this.chips) {
+      if (chip.y < end && chip.y + CHIP_H > top) {
+        right = Math.max(right, chip.x + chip.width);
       }
-      tooltip.style.top = `${top}px`;
-      tooltip.style.left = `${right + 28}px`;
+    }
+    const left = right + TOOLTIP_GAP;
+    tooltip.style.top = `${top}px`;
+    tooltip.style.left = `${left}px`;
+    return left;
+  }
+
+  // horizontal scroll of the script pane (pane) for a ▶ marker at x in the script: 0 while the marker is left of a fixed place in
+  // the pane, then whatever keeps it there. That place is 4 indents in, or further right on desktop when a full-width tooltip still fits
+  private scrollLeftFor(pane: HTMLElement, x: number): number {
+    const markerAt = this.isMobile ? MARKER_MIN_X : Math.max(MARKER_MIN_X, pane.clientWidth - TOOLTIP_ROOM);
+    return Math.max(0, x - markerAt);
+  }
+
+  // widens the canvas just enough for the deepest marker's scroll position to be reachable in the script pane (pane),
+  // so the scroll range depends on the script's nesting and not on the tooltip
+  private fitCanvas(pane: HTMLElement): void {
+    this.paneWidth = pane.clientWidth;
+    const scroll = this.scrollLeftFor(pane, this.maxMarkerX);
+    const width = Math.max(this.contentWidth, scroll > 0 ? scroll + pane.clientWidth : 0);
+    if (width !== this.svgWidth) {
+      this.svgWidth = width;
+      this.cd.detectChanges();
     }
   }
 
@@ -734,8 +801,15 @@ export class ScriptDebuggerComponent implements OnChanges, AfterViewInit, AfterV
     }
     const pane = this.scriptPane?.nativeElement;
     const anchor = this.anchor;
-    if (pane && anchor && pane.scrollHeight > pane.clientHeight) {
-      pane.scrollTo({ top: Math.max(0, anchor.y + anchor.h / 2 - pane.clientHeight / 2), behavior: scrollBehavior(this.animate && !this.rapid) });
+    if (pane && anchor && !this.destroyed) {
+      this.fitCanvas(pane);
+      if (pane.scrollHeight > pane.clientHeight || pane.scrollWidth > pane.clientWidth) {
+        pane.scrollTo({
+          top: Math.max(0, anchor.y + anchor.h / 2 - pane.clientHeight / 2),
+          left: this.scrollLeftFor(pane, anchor.x),
+          behavior: scrollBehavior(this.animate && !this.rapid),
+        });
+      }
     }
     this.updateScrollState();
   }

@@ -582,7 +582,7 @@ export class TransactionsListComponent implements OnInit, OnChanges, OnDestroy {
   }
 
   selectDebugInput(vinIndex: number): boolean {
-    if (this.debugIndex !== vinIndex && !window.getSelection()?.toString()) {
+    if (this.debugIndex !== vinIndex) {
       this.debugInput.emit(vinIndex);
     }
     return false;
