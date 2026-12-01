@@ -78,7 +78,6 @@
   }
 }
 
-// scrollbars are hidden; a fade shows which edge has more content
 // scrollbars are hidden; the content itself fades out at an edge while there's more past it,
 // with a scroll-driven mask like the goggles filters (block-filters.component.scss)
 @property --fade-top {
@@ -472,6 +471,8 @@
   &.mobile {
     position: static;
     max-width: none;
+    height: 128px;
+    overflow-y: auto;
   }
 
   .tooltip-title {

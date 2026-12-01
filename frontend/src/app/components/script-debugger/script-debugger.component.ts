@@ -1,6 +1,6 @@
-import { AfterViewChecked, ChangeDetectionStrategy, ChangeDetectorRef, Component, ElementRef, EventEmitter, HostBinding, Input, NgZone, OnChanges, OnDestroy, Output, SimpleChanges, ViewChild } from '@angular/core';
+import { AfterViewChecked, AfterViewInit, ChangeDetectionStrategy, ChangeDetectorRef, Component, ElementRef, EventEmitter, HostBinding, Input, NgZone, OnChanges, OnDestroy, Output, SimpleChanges, ViewChild } from '@angular/core';
 import { Transaction } from '@interfaces/electrs.interface';
-import { BudgetExceeded, buildProgram, HASH_OPS, isHandover, OpCategory, OPCODES, pushLabels, ScriptOp, ScriptProgram, ScriptSection, ScriptVM, Step, withinBudget } from '@app/shared/script-vm';
+import { BudgetExceeded, buildProgram, HASH_OPS, isHandover, OP_ELSE, OP_ENDIF, OP_IF, OP_NOTIF, OpCategory, OPCODES, pushLabels, ScriptOp, ScriptProgram, ScriptSection, ScriptVM, Step, withinBudget } from '@app/shared/script-vm';
 
 interface Block {
   ops: number[]; // more than one when a not-executed run is folded
@@ -64,10 +64,8 @@ interface Tooltip {
   note?: string;
 }
 
-const SIG_OPS = new Set([0xac, 0xad, 0xae, 0xaf, 0xba]); // CHECKSIG(VERIFY), CHECKMULTISIG(VERIFY), CHECKSIGADD
-
 // smooth scrolling, unless the user asked for reduced motion (the CSS media query doesn't reach JS scrolls)
-export function scrollBehavior(animate = true): ScrollBehavior {
+function scrollBehavior(animate = true): ScrollBehavior {
   return animate && !window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'smooth' : 'auto';
 }
 
@@ -101,7 +99,7 @@ const LABEL_ICONS = new Map([
 ]);
 const COPY_OPS = new Set(['OP_DUP', 'OP_2DUP', 'OP_3DUP', 'OP_OVER', 'OP_2OVER', 'OP_PICK', 'OP_TUCK', 'OP_IFDUP']);
 const MOVE_OPS = new Set(['OP_SWAP', 'OP_ROT', 'OP_2SWAP', 'OP_2ROT', 'OP_ROLL']);
-const BRANCH_OPS = new Set([0x63, 0x64, 0x67]); // IF, NOTIF, ELSE
+const BRANCH_OPS = new Set([OP_IF, OP_NOTIF, OP_ELSE]);
 
 @Component({
   selector: 'app-script-debugger',
@@ -110,7 +108,7 @@ const BRANCH_OPS = new Set([0x63, 0x64, 0x67]); // IF, NOTIF, ELSE
   standalone: false,
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
-export class ScriptDebuggerComponent implements OnChanges, AfterViewChecked, OnDestroy {
+export class ScriptDebuggerComponent implements OnChanges, AfterViewInit, AfterViewChecked, OnDestroy {
   @Input() tx: Transaction;
   @Input() vinIndex: number;
   @Input() isMobile = false;
@@ -120,6 +118,14 @@ export class ScriptDebuggerComponent implements OnChanges, AfterViewChecked, OnD
   @ViewChild('stackScroll') stackScroll: ElementRef<HTMLDivElement>;
   @ViewChild('tooltipEl') tooltipEl: ElementRef<HTMLDivElement>;
   @HostBinding('attr.tabindex') tabindex = 0; // focusable, for the arrow keys
+  @HostBinding('attr.role') role = 'group';
+  private ariaLabels = {
+    stepping: $localize`:@@script-debugger.aria-label:Script debugger. Use the left and right arrow keys to step through the script`,
+    idle: $localize`:@@script-debugger.aria-label-idle:Script debugger`,
+  };
+  @HostBinding('attr.aria-label') get ariaLabel(): string {
+    return this.program ? this.ariaLabels.stepping : this.ariaLabels.idle;
+  }
   @HostBinding('class.animate') animate = false; // only a single step forward animates; jumps and going back snap
 
   blockH = SIZES.desktop.blockH;
@@ -198,6 +204,15 @@ export class ScriptDebuggerComponent implements OnChanges, AfterViewChecked, OnD
     });
   }
 
+  ngAfterViewInit(): void {
+    this.reveal();
+  }
+
+  private reveal(): void {
+    this.host.nativeElement.scrollIntoView({ behavior: scrollBehavior() });
+    this.host.nativeElement.focus({ preventScroll: true });
+  }
+
   ngOnDestroy(): void {
     this.destroyed = true;
     this.host.nativeElement.removeEventListener('keydown', this.onKeydown);
@@ -256,6 +271,9 @@ export class ScriptDebuggerComponent implements OnChanges, AfterViewChecked, OnD
         setTimeout(() => this.scrollToCurrent());
       }
       return;
+    }
+    if (changes.vinIndex && !changes.vinIndex.firstChange) {
+      this.reveal();
     }
     const vin = this.tx?.vin?.[this.vinIndex];
     const program = vin ? buildProgram(vin) : null;
@@ -392,7 +410,7 @@ export class ScriptDebuggerComponent implements OnChanges, AfterViewChecked, OnD
       tooltip = { title: $localize`:@@script-debugger.witness-item:Witness item`, label: op.label, hex: op.data };
     } else {
       tooltip = { title: OPCODES[op.code].name, label: op.label, text: op.data ? undefined : OPCODES[op.code].description, hex: op.data || undefined };
-      if (SIG_OPS.has(op.code)) {
+      if (OPCODES[op.code].sigUnverified) {
         tooltip.note = $localize`:@@script-debugger.sig-not-verified:Not verified: any non-empty signature passes.`;
       }
     }
@@ -424,26 +442,27 @@ export class ScriptDebuggerComponent implements OnChanges, AfterViewChecked, OnD
       this.planAnimations(executed, step);
     }
     this.notDrawn = 0;
-    const view = (stack: string[], reads: number, pushes: string[]): StackView => {
-      const items = stack.map((v, pos) => ({ v, k: `${pos}:${v}` })).reverse();
-      // only the top of a deep stack is drawn, so each step repaints a short column, not hundreds of items
-      const drawn = this.drawWholeStack ? items.length : Math.min(items.length, Math.max(reads, STACK_DRAWN));
-      this.notDrawn += items.length - drawn;
-      return {
-        pending: [...pushes].reverse().map((v, i) => ({ v, k: `p${this.index}:${i}` })), // new each step, so the pulse restarts
-        read: items.slice(0, reads),
-        rest: items.slice(reads, drawn),
-      };
-    };
     // SWAP / ROT / ROLL… only reorder the items they read: nothing new is added, so nothing to show as pending
     const op = step.opIndex !== null ? this.program.ops[step.opIndex] : null;
     const reorders = typeof op?.code === 'number' && MOVE_OPS.has(OPCODES[op.code].name);
-    this.mainView = view(step.stack, Math.min(step.reads, step.stack.length), reorders ? [] : step.pushes);
-    this.altView = view(step.alt, step.altReads, step.altPushes);
+    this.mainView = this.stackView(step.stack, Math.min(step.reads, step.stack.length), reorders ? [] : step.pushes);
+    this.altView = this.stackView(step.alt, step.altReads, step.altPushes);
     this.showAlt = step.alt.length > 0 || step.altPushes.length > 0;
     const next = this.steps[this.index + 1];
     this.leaving = !!next && !step.pushes.length && next.stack.length < step.stack.length;
     this.valid = step.result === 'valid' && !step.opSuccess;
+  }
+
+  private stackView(stack: string[], reads: number, pushes: string[]): StackView {
+    const items = stack.map((v, pos) => ({ v, k: `${pos}:${v}` })).reverse();
+    // only the top of a deep stack is drawn, so each step repaints a short column, not hundreds of items
+    const drawn = this.drawWholeStack ? items.length : Math.min(items.length, Math.max(reads, STACK_DRAWN));
+    this.notDrawn += items.length - drawn;
+    return {
+      pending: [...pushes].reverse().map((v, i) => ({ v, k: `p${this.index}:${i}` })), // new each step, so the pulse restarts
+      read: items.slice(0, reads),
+      rest: items.slice(reads, drawn),
+    };
   }
 
   private planAnimations(executed: Step, step: Step): void {
@@ -546,9 +565,6 @@ export class ScriptDebuggerComponent implements OnChanges, AfterViewChecked, OnD
     this.guides = [];
     this.blockByOp.clear();
     let handovers = steps.filter(step => step.opIndex === null && !step.result).length;
-    const addChip = (y: number, label: string, kind: Chip['kind']): void => {
-      this.chips.push({ x: PAD + BOX_PAD, y, width: this.textWidth(label, CHIP_FONT) + 24, label, kind, step: -1 });
-    };
 
     let y = PAD;
     let maxRight = 0;
@@ -556,7 +572,7 @@ export class ScriptDebuggerComponent implements OnChanges, AfterViewChecked, OnD
     while (i < ops.length) {
       const section = ops[i].section;
       if (handovers && isHandover(ops[i - 1]?.section, section)) {
-        addChip(y, section === 'redeemscript' ? this.handoverLabels.p2sh : this.handoverLabels.witness, 'handover');
+        this.addChip(y, section === 'redeemscript' ? this.handoverLabels.p2sh : this.handoverLabels.witness, 'handover');
         y += CHIP_H + BOX_GAP;
         handovers--;
       }
@@ -579,17 +595,17 @@ export class ScriptDebuggerComponent implements OnChanges, AfterViewChecked, OnD
         // A fold is a whole dead branch, so its nested IFs and ENDIFs balance out inside it
         const code = folded ? null : op.code;
         let level = depth;
-        if (code === 0x67) {
+        if (code === OP_ELSE) {
           level = Math.max(0, depth - 1);
-        } else if (code === 0x68) {
+        } else if (code === OP_ENDIF) {
           depth = Math.max(0, depth - 1);
           level = depth;
         }
         block.x += level * INDENT;
-        if (code === 0x63 || code === 0x64) {
+        if (code === OP_IF || code === OP_NOTIF) {
           depth++;
           openIfs.push(block);
-        } else if (code === 0x68 && openIfs.length) {
+        } else if (code === OP_ENDIF && openIfs.length) {
           const ifBlock = openIfs.pop();
           this.guides.push({ x: ifBlock.x + 8, y1: ifBlock.y + this.blockH, y2: block.y });
         }
@@ -616,7 +632,7 @@ export class ScriptDebuggerComponent implements OnChanges, AfterViewChecked, OnD
     }
     // an empty redeem script has no blocks, but its handover still happens: show the chip and an empty box
     if (this.program.emptyRedeem && handovers) {
-      addChip(y, this.handoverLabels.p2sh, 'handover');
+      this.addChip(y, this.handoverLabels.p2sh, 'handover');
       y += CHIP_H + BOX_GAP;
       const label = $localize`:@@script-debugger.section.redeemscript-empty:Redeem script (empty)`;
       const width = label.length * LABEL_CHAR_W + 40;
@@ -626,13 +642,19 @@ export class ScriptDebuggerComponent implements OnChanges, AfterViewChecked, OnD
     }
     const last = steps[steps.length - 1];
     if (last?.opIndex === null && last.result) {
-      addChip(y, last.result === 'valid' ? this.endLabels.valid : this.endLabels.invalid, last.result);
+      this.addChip(y, last.result === 'valid' ? this.endLabels.valid : this.endLabels.invalid, last.result);
       y += CHIP_H + BOX_GAP;
     }
-    this.chips.forEach(chip => maxRight = Math.max(maxRight, chip.x + chip.width));
+    for (const chip of this.chips) {
+      maxRight = Math.max(maxRight, chip.x + chip.width);
+    }
     this.svgWidth = maxRight + PAD;
     this.svgHeight = y - BOX_GAP + PAD;
     this.updateWindow();
+  }
+
+  private addChip(y: number, label: string, kind: Chip['kind']): void {
+    this.chips.push({ x: PAD + BOX_PAD, y, width: this.textWidth(label, CHIP_FONT) + 24, label, kind, step: -1 });
   }
 
   // pick the blocks, boxes and guides within RENDER_MARGIN of the script pane's visible part; true when that changed

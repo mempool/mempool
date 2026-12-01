@@ -1,7 +1,7 @@
 import { hash as sha256 } from '@app/shared/sha256';
 import { ripemd160 } from '@app/shared/ripemd160';
 import { sha1 } from '@app/shared/sha1';
-import { hexStringToUint8Array, uint8ArrayToHexString, isDERSig, parseTaproot } from '@app/shared/transaction.utils';
+import { hexStringToUint8Array, uint8ArrayToHexString, isDERSig, isWitnessProgram, parseTaproot } from '@app/shared/transaction.utils';
 import { isPoint } from '@app/shared/script.utils';
 import { Vin } from '@interfaces/electrs.interface';
 
@@ -39,6 +39,8 @@ export interface OpcodeDef {
   category: OpCategory;
   description: string;
   reads: number | ((stack: string[]) => number);
+  removes?: number;
+  sigUnverified?: boolean;
   flow?: boolean; // IF/NOTIF/ELSE/ENDIF also run inside a branch that isn't executed
   run?: (ctx: OpContext) => void;
 }
@@ -58,12 +60,17 @@ const errors = {
   notInTapscript: $localize`:@@script-debugger.error.not-in-tapscript:Not allowed in tapscript`,
   stackLimit: $localize`:@@script-debugger.error.stack-limit:More than 1000 items on the stacks`,
   endFalse: $localize`:@@script-debugger.error.end-false:The script did not end with a single true item`,
+  numOverflow: $localize`:@@script-debugger.error.num-overflow:Number is longer than 4 bytes`,
 };
 
 const MAX_STACK = 1000;
+const MAX_NUM_BYTES = 4;
 
 export function decodeNum(hex: string): number {
   const bytes = hexStringToUint8Array(hex);
+  if (bytes.length > MAX_NUM_BYTES) {
+    throw new ScriptError(errors.numOverflow);
+  }
   if (!bytes.length) {
     return 0;
   }
@@ -144,7 +151,6 @@ class ConditionStack {
     return this.size;
   }
 
-  // every open IF is on: the op runs
   get allTrue(): boolean {
     return this.firstFalse === -1;
   }
@@ -260,6 +266,11 @@ const describe = {
   invalid: $localize`:@@script-debugger.op.invalid:Invalid opcode. The script fails if it is executed, except in tapscript where it makes the script succeed`,
 };
 
+export const OP_IF = 0x63;
+export const OP_NOTIF = 0x64;
+export const OP_ELSE = 0x67;
+export const OP_ENDIF = 0x68;
+
 export const OPCODES: Record<number, OpcodeDef> = {
   0x00: { name: 'OP_0', category: 'push', reads: 0, run: pushData,
     description: $localize`:@@script-debugger.op.0:Pushes an empty item (zero, false) onto the stack` },
@@ -270,18 +281,18 @@ export const OPCODES: Record<number, OpcodeDef> = {
   0x50: { name: 'OP_RESERVED', category: 'invalid', reads: 0, description: describe.invalid },
   0x61: { name: 'OP_NOP', category: 'flow', reads: 0, run: nothing, description: describe.nop },
   0x62: { name: 'OP_VER', category: 'invalid', reads: 0, description: describe.invalid },
-  0x63: { name: 'OP_IF', category: 'flow', reads: 1, flow: true,
+  [OP_IF]: { name: 'OP_IF', category: 'flow', reads: 1, flow: true,
     description: $localize`:@@script-debugger.op.if:Pops the top item. If it is false, the following opcodes are read but not executed until ELSE or ENDIF`,
     run: ({ stack, exec, executing }) => { exec.push(executing ? castToBool(pop(stack)) : false); } },
-  0x64: { name: 'OP_NOTIF', category: 'flow', reads: 1, flow: true,
+  [OP_NOTIF]: { name: 'OP_NOTIF', category: 'flow', reads: 1, flow: true,
     description: $localize`:@@script-debugger.op.notif:Pops the top item. If it is true, the following opcodes are read but not executed until ELSE or ENDIF`,
     run: ({ stack, exec, executing }) => { exec.push(executing ? !castToBool(pop(stack)) : false); } },
   0x65: { name: 'OP_VERIF', category: 'disabled', reads: 0, description: describe.disabled },
   0x66: { name: 'OP_VERNOTIF', category: 'disabled', reads: 0, description: describe.disabled },
-  0x67: { name: 'OP_ELSE', category: 'flow', reads: 0, flow: true,
+  [OP_ELSE]: { name: 'OP_ELSE', category: 'flow', reads: 0, flow: true,
     description: $localize`:@@script-debugger.op.else:Switches between executing and not executing the opcodes until ENDIF`,
     run: ({ exec }) => exec.toggleTop() },
-  0x68: { name: 'OP_ENDIF', category: 'flow', reads: 0, flow: true,
+  [OP_ENDIF]: { name: 'OP_ENDIF', category: 'flow', reads: 0, flow: true,
     description: $localize`:@@script-debugger.op.endif:Ends an IF / ELSE block`,
     run: ({ exec }) => exec.pop() },
   0x69: { name: 'OP_VERIFY', category: 'compare', reads: 1,
@@ -305,13 +316,13 @@ export const OPCODES: Record<number, OpcodeDef> = {
   0x6d: { name: 'OP_2DROP', category: 'stack', reads: 2,
     description: $localize`:@@script-debugger.op.2drop:Removes the top two items`,
     run: ({ stack }) => { popN(stack, 2); } },
-  0x6e: { name: 'OP_2DUP', category: 'stack', reads: 2,
+  0x6e: { name: 'OP_2DUP', category: 'stack', reads: 2, removes: 0,
     description: $localize`:@@script-debugger.op.2dup:Duplicates the top two items`,
     run: ({ stack }) => { stack.push(peek(stack, 1), peek(stack, 0)); } }, // arguments are read before anything is pushed
-  0x6f: { name: 'OP_3DUP', category: 'stack', reads: 3,
+  0x6f: { name: 'OP_3DUP', category: 'stack', reads: 3, removes: 0,
     description: $localize`:@@script-debugger.op.3dup:Duplicates the top three items`,
     run: ({ stack }) => { stack.push(peek(stack, 2), peek(stack, 1), peek(stack, 0)); } },
-  0x70: { name: 'OP_2OVER', category: 'stack', reads: 4,
+  0x70: { name: 'OP_2OVER', category: 'stack', reads: 4, removes: 0,
     description: $localize`:@@script-debugger.op.2over:Copies the third and fourth items to the top`,
     run: ({ stack }) => { stack.push(peek(stack, 3), peek(stack, 2)); } },
   0x71: { name: 'OP_2ROT', category: 'stack', reads: 6,
@@ -320,25 +331,29 @@ export const OPCODES: Record<number, OpcodeDef> = {
   0x72: { name: 'OP_2SWAP', category: 'stack', reads: 4,
     description: $localize`:@@script-debugger.op.2swap:Swaps the top two pairs of items`,
     run: ({ stack }) => { const items = popN(stack, 4); stack.push(...items.slice(2), ...items.slice(0, 2)); } },
-  0x73: { name: 'OP_IFDUP', category: 'stack', reads: 1,
+  0x73: { name: 'OP_IFDUP', category: 'stack', reads: 1, removes: 0,
     description: $localize`:@@script-debugger.op.ifdup:Duplicates the top item if it is not zero`,
-    run: ({ stack }) => { if (castToBool(peek(stack))) { stack.push(peek(stack)); } } },
+    run: ({ stack }) => {
+      if (castToBool(peek(stack))) {
+        stack.push(peek(stack));
+      }
+    } },
   0x74: { name: 'OP_DEPTH', category: 'stack', reads: 0,
     description: $localize`:@@script-debugger.op.depth:Pushes the number of items on the stack`,
     run: ({ stack }) => { stack.push(encodeNum(stack.length)); } },
   0x75: { name: 'OP_DROP', category: 'stack', reads: 1,
     description: $localize`:@@script-debugger.op.drop:Removes the top item`,
     run: ({ stack }) => { pop(stack); } },
-  0x76: { name: 'OP_DUP', category: 'stack', reads: 1,
+  0x76: { name: 'OP_DUP', category: 'stack', reads: 1, removes: 0,
     description: $localize`:@@script-debugger.op.dup:Duplicates the item on top of the stack`,
     run: ({ stack }) => { stack.push(peek(stack)); } },
   0x77: { name: 'OP_NIP', category: 'stack', reads: 2,
     description: $localize`:@@script-debugger.op.nip:Removes the second item from the top`,
     run: ({ stack }) => { const [, b] = popN(stack, 2); stack.push(b); } },
-  0x78: { name: 'OP_OVER', category: 'stack', reads: 2,
+  0x78: { name: 'OP_OVER', category: 'stack', reads: 2, removes: 0,
     description: $localize`:@@script-debugger.op.over:Copies the second item to the top`,
     run: ({ stack }) => { stack.push(peek(stack, 1)); } },
-  0x79: { name: 'OP_PICK', category: 'stack', reads: stack => decodeNum(peek(stack)) + 2,
+  0x79: { name: 'OP_PICK', category: 'stack', reads: stack => decodeNum(peek(stack)) + 2, removes: 1,
     description: $localize`:@@script-debugger.op.pick:Pops a number n, then copies the item n places down to the top`,
     run: ({ stack }) => { stack.push(peek(stack, position(stack))); } },
   0x7a: { name: 'OP_ROLL', category: 'stack', reads: stack => decodeNum(peek(stack)) + 2,
@@ -358,7 +373,7 @@ export const OPCODES: Record<number, OpcodeDef> = {
   0x7f: { name: 'OP_SUBSTR', category: 'disabled', reads: 0, description: describe.disabled },
   0x80: { name: 'OP_LEFT', category: 'disabled', reads: 0, description: describe.disabled },
   0x81: { name: 'OP_RIGHT', category: 'disabled', reads: 0, description: describe.disabled },
-  0x82: { name: 'OP_SIZE', category: 'stack', reads: 1,
+  0x82: { name: 'OP_SIZE', category: 'stack', reads: 1, removes: 0,
     description: $localize`:@@script-debugger.op.size:Pushes the size in bytes of the top item`,
     run: ({ stack }) => { stack.push(encodeNum(peek(stack).length / 2)); } },
   0x83: { name: 'OP_INVERT', category: 'disabled', reads: 0, description: describe.disabled },
@@ -438,22 +453,22 @@ export const OPCODES: Record<number, OpcodeDef> = {
     run: ({ stack }) => { stack.push(hashHex(data => sha256(sha256(data)), pop(stack))); } },
   0xab: { name: 'OP_CODESEPARATOR', category: 'crypto', reads: 0, run: nothing,
     description: $localize`:@@script-debugger.op.codeseparator:Marks where the signed part of the script starts` },
-  0xac: { name: 'OP_CHECKSIG', category: 'crypto', reads: 2, run: checksig,
+  0xac: { name: 'OP_CHECKSIG', category: 'crypto', reads: 2, sigUnverified: true, run: checksig,
     description: $localize`:@@script-debugger.op.checksig:Pops a public key and a signature, and pushes true if the signature is valid for this transaction` },
-  0xad: { name: 'OP_CHECKSIGVERIFY', category: 'crypto', reads: 2, run: andVerify(checksig),
+  0xad: { name: 'OP_CHECKSIGVERIFY', category: 'crypto', reads: 2, sigUnverified: true, run: andVerify(checksig),
     description: $localize`:@@script-debugger.op.checksigverify:Checks the signature against the public key. The transaction is invalid if it does not match` },
-  0xae: { name: 'OP_CHECKMULTISIG', category: 'crypto', reads: multisigReads,
+  0xae: { name: 'OP_CHECKMULTISIG', category: 'crypto', reads: multisigReads, sigUnverified: true,
     description: $localize`:@@script-debugger.op.checkmultisig:Checks m signatures against n public keys, and pushes true if they all match`,
     run: ctx => { ctx.stack.push(multisig(ctx)); } },
-  0xaf: { name: 'OP_CHECKMULTISIGVERIFY', category: 'crypto', reads: multisigReads,
+  0xaf: { name: 'OP_CHECKMULTISIGVERIFY', category: 'crypto', reads: multisigReads, sigUnverified: true,
     description: $localize`:@@script-debugger.op.checkmultisigverify:Checks m signatures against n public keys. The transaction is invalid if they do not all match`,
     run: ctx => verify(multisig(ctx)) },
 
-  0xb1: { name: 'OP_CLTV', category: 'locktime', reads: 1, run: ({ stack }) => { peek(stack); },
+  0xb1: { name: 'OP_CLTV', category: 'locktime', reads: 1, removes: 0, run: ({ stack }) => { peek(stack); },
     description: $localize`:@@script-debugger.op.cltv:Checks the transaction's locktime has reached the top item (a block height or time)` },
-  0xb2: { name: 'OP_CSV', category: 'locktime', reads: 1, run: ({ stack }) => { peek(stack); },
+  0xb2: { name: 'OP_CSV', category: 'locktime', reads: 1, removes: 0, run: ({ stack }) => { peek(stack); },
     description: $localize`:@@script-debugger.op.csv:Checks the input has waited at least the top item (blocks or time) since its output was confirmed` },
-  0xba: { name: 'OP_CHECKSIGADD', category: 'crypto', reads: 3,
+  0xba: { name: 'OP_CHECKSIGADD', category: 'crypto', reads: 3, sigUnverified: true,
     description: $localize`:@@script-debugger.op.checksigadd:Pops a public key, a number and a signature, and pushes the number plus 1 if the signature is valid`,
     run: ({ stack, tapscript }) => {
       if (!tapscript) {
@@ -539,6 +554,9 @@ export const HASH_OPS = [0xa6, 0xa7, 0xa8, 0xa9, 0xaa]; // RIPEMD160, SHA1, SHA2
 const SIG_OPS = [0xac, 0xad, 0xba]; // CHECKSIG, CHECKSIGVERIFY, CHECKSIGADD
 
 function labelPushes(program: ScriptProgram): ScriptProgram {
+  if (!withinBudget(program)) {
+    return program;
+  }
   program.ops.forEach((op, i) => {
     const data = op.data;
     if (op.label || !data) {
@@ -594,13 +612,6 @@ export class BudgetExceeded extends Error {}
 // cheap check before running: within the parse ceiling. The real budget is enforced while running
 export function withinBudget(program: ScriptProgram): boolean {
   return !program.tooLarge && program.ops.length <= MAX_OPS;
-}
-
-// BIP141 witness program: a version opcode (OP_0, OP_1–OP_16) then a single 2–40 byte push, and nothing else
-function isWitnessProgram(scriptpubkey: string): boolean {
-  const version = parseInt(scriptpubkey.slice(0, 2), 16);
-  const length = parseInt(scriptpubkey.slice(2, 4), 16);
-  return (version === 0x00 || (version >= 0x51 && version <= 0x60)) && length >= 2 && length <= 40 && scriptpubkey.length === 4 + length * 2;
 }
 
 export function buildProgram(vin: Vin): ScriptProgram | null {
@@ -737,70 +748,46 @@ function commonPrefix(a: string[], b: string[]): number {
 }
 
 export class ScriptVM {
-  run({ ops, tapscript, emptyRedeem }: ScriptProgram): Step[] {
-    const steps: Step[] = [];
-    let stack: string[] = [];
-    let alt: string[] = [];
-    const exec = new ConditionStack();
-    let afterScriptSig: string[] = [];
-    const opSuccessAt = tapscript ? ops.findIndex(op => op.code !== null && isOpSuccess(op.code)) : -1;
+  private steps: Step[] = [];
+  private stack: string[] = [];
+  private alt: string[] = [];
+  private afterScriptSig: string[] = [];
+  private entries = 0; // stack items held by all snapshots so far (see MAX_SNAPSHOT_ENTRIES)
 
-    let entries = 0; // stack items held by all snapshots so far (see MAX_SNAPSHOT_ENTRIES)
-    const snapshot = (opIndex: number | null): Step => {
-      entries += stack.length + alt.length;
-      if (entries > MAX_SNAPSHOT_ENTRIES) {
-        throw new BudgetExceeded();
-      }
-      return { opIndex, stack: [...stack], alt: [...alt], reads: 0, pushes: [], altReads: 0, altPushes: [] };
-    };
-    const diff = (step: Step): void => {
-      const k = commonPrefix(step.stack, stack);
-      step.reads = Math.max(step.reads, step.stack.length - k);
-      step.pushes = stack.slice(k);
-      const ka = commonPrefix(step.alt, alt);
-      step.altReads = step.alt.length - ka;
-      step.altPushes = alt.slice(ka);
-    };
-    const end = (valid: boolean, error?: string): Step[] => {
-      steps.push({ ...snapshot(null), result: valid ? 'valid' : 'invalid', error });
-      return steps;
-    };
-    // BIP16: rerun from the stack left by scriptSig, minus the redeem script; nested segwit starts from the witness instead.
-    // False when ScriptPubKey didn't end true, so the run fails before the handover
-    const handOver = (toRedeem: boolean): boolean => {
-      if (!stack.length || !castToBool(stack[stack.length - 1])) {
-        return false;
-      }
-      const step = snapshot(null);
-      stack = toRedeem ? afterScriptSig.slice(0, -1) : [];
-      alt = [];
-      diff(step);
-      steps.push(step);
-      return true;
-    };
+  run({ ops, tapscript, emptyRedeem }: ScriptProgram): Step[] {
+    this.steps = [];
+    this.stack = [];
+    this.alt = [];
+    this.afterScriptSig = [];
+    this.entries = 0;
+    const exec = new ConditionStack();
+    const opSuccessAt = tapscript ? ops.findIndex(op => op.code !== null && isOpSuccess(op.code)) : -1;
 
     for (let i = 0; i < ops.length; i++) {
       const op = ops[i];
       const prev = ops[i - 1]?.section;
       if (op.section !== prev) {
         if (exec.length) {
-          return end(false, errors.unbalanced);
+          return this.end(false, errors.unbalanced);
         }
         if (prev === 'scriptsig') {
-          afterScriptSig = [...stack];
+          this.afterScriptSig = [...this.stack];
         }
-        if (isHandover(prev, op.section) && !handOver(op.section === 'redeemscript')) {
-          return end(false, errors.endFalse);
+        if (isHandover(prev, op.section) && !this.handOver(op.section === 'redeemscript')) {
+          return this.end(false, errors.endFalse);
         }
-        alt = []; // one alt stack per script run
+        this.alt = []; // one alt stack per script run
         if (op.section === 'tapscript' && opSuccessAt !== -1) {
-          steps.push({ ...snapshot(opSuccessAt), result: 'valid', opSuccess: true });
-          return steps;
+          this.steps.push({ ...this.snapshot(opSuccessAt), result: 'valid', opSuccess: true });
+          return this.steps;
         }
       }
 
-      const step = snapshot(i);
-      steps.push(step);
+      const step = this.snapshot(i);
+      this.steps.push(step);
+      const stack = this.stack;
+      const alt = this.alt;
+      let removed = 0;
       try {
         if (op.error) {
           throw new ScriptError(op.error);
@@ -819,9 +806,10 @@ export class ScriptVM {
             }
             if (executing) {
               step.reads = readsOf(def, stack);
+              removed = def.removes ?? step.reads;
             }
             // a nested IF / ELSE / ENDIF inside a branch that's already off only tracks nesting: show it as not executed
-            const outerOn = op.code === 0x67 || op.code === 0x68 ? exec.outerTrue : executing;
+            const outerOn = op.code === OP_ELSE || op.code === OP_ENDIF ? exec.outerTrue : executing;
             if (def.flow && !outerOn) {
               step.notExecuted = true;
             }
@@ -839,21 +827,58 @@ export class ScriptVM {
         }
         step.error = e.message;
         step.result = 'invalid';
-        return steps;
+        return this.steps;
       }
-      diff(step);
+      this.diff(step, removed);
     }
 
     if (exec.length) {
-      return end(false, errors.unbalanced);
+      return this.end(false, errors.unbalanced);
     }
     // an empty redeem script has no op to start its section, but BIP16 still reruns: hand over, then run nothing
-    if (emptyRedeem && !handOver(true)) {
-      return end(false, errors.endFalse);
+    if (emptyRedeem && !this.handOver(true)) {
+      return this.end(false, errors.endFalse);
     }
     // segwit and tapscript require exactly one item left (CLEANSTACK is consensus there), even with no witness arguments
+    const stack = this.stack;
     const witnessRun = ops.some(op => op.section === 'witness' || op.section === 'witnessscript' || op.section === 'tapscript');
     const valid = witnessRun ? stack.length === 1 && castToBool(stack[0]) : stack.length > 0 && castToBool(stack[stack.length - 1]);
-    return end(valid, valid ? undefined : errors.endFalse);
+    return this.end(valid, valid ? undefined : errors.endFalse);
+  }
+
+  private snapshot(opIndex: number | null): Step {
+    this.entries += this.stack.length + this.alt.length;
+    if (this.entries > MAX_SNAPSHOT_ENTRIES) {
+      throw new BudgetExceeded();
+    }
+    return { opIndex, stack: [...this.stack], alt: [...this.alt], reads: 0, pushes: [], altReads: 0, altPushes: [] };
+  }
+
+  private diff(step: Step, removed = 0): void {
+    const k = Math.min(commonPrefix(step.stack, this.stack), step.stack.length - removed);
+    step.reads = Math.max(step.reads, step.stack.length - k);
+    step.pushes = this.stack.slice(k);
+    const ka = commonPrefix(step.alt, this.alt);
+    step.altReads = step.alt.length - ka;
+    step.altPushes = this.alt.slice(ka);
+  }
+
+  private end(valid: boolean, error?: string): Step[] {
+    this.steps.push({ ...this.snapshot(null), result: valid ? 'valid' : 'invalid', error });
+    return this.steps;
+  }
+
+  // BIP16: rerun from the stack left by scriptSig, minus the redeem script; nested segwit starts from the witness instead.
+  // False when ScriptPubKey didn't end true, so the run fails before the handover
+  private handOver(toRedeem: boolean): boolean {
+    if (!this.stack.length || !castToBool(this.stack[this.stack.length - 1])) {
+      return false;
+    }
+    const step = this.snapshot(null);
+    this.stack = toRedeem ? this.afterScriptSig.slice(0, -1) : [];
+    this.alt = [];
+    this.diff(step);
+    this.steps.push(step);
+    return true;
   }
 }

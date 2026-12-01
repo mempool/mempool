@@ -1,4 +1,4 @@
-import { Component, OnInit, Input, ChangeDetectionStrategy, OnChanges, Output, EventEmitter, ChangeDetectorRef, OnDestroy, TemplateRef } from '@angular/core';
+import { Component, OnInit, Input, ChangeDetectionStrategy, OnChanges, Output, EventEmitter, ChangeDetectorRef, OnDestroy, TemplateRef, ViewChildren, QueryList, ElementRef } from '@angular/core';
 import { StateService, SignaturesMode } from '@app/services/state.service';
 import { CacheService } from '@app/services/cache.service';
 import { Observable, ReplaySubject, BehaviorSubject, merge, Subscription, of, forkJoin } from 'rxjs';
@@ -20,6 +20,7 @@ import { getSigLabel, processInputSignatures, Sighash, SigInfo, SighashLabels, p
 import { ActivatedRoute } from '@angular/router';
 import { SighashFlag } from '@app/shared/transaction.utils';
 import { extractInputWitnessScriptHex, extractLastPushHex, postQuantumLockMarkers, postQuantumScheme, postQuantumUnlockMarkers, pqsbParameters, pqsbWitnessUnlockMarkers, scriptHash } from '@app/shared/script.utils';
+import { isDebuggable } from '@app/shared/script-vm';
 
 @Component({
   selector: 'app-transactions-list',
@@ -51,13 +52,13 @@ export class TransactionsListComponent implements OnInit, OnChanges, OnDestroy {
   @Input() txPreview = false;
   @Input() forceSignaturesMode: SignaturesMode = null;
 
-  @Input() debugIndex: number | null = null; // input open in the script debugger
-  @Input() debuggableInputs: number[] = []; // clicking one of these rows opens it in the script debugger (only set while the debugger is on)
+  @Input() debuggable = false;
+  @Input() debugIndex: number | null = null;
 
   @Output() loadMore = new EventEmitter();
   @Output() debugInput = new EventEmitter<number>();
 
-  debuggableSet = new Set<number>();
+  @ViewChildren('debugLink') debugLinks: QueryList<ElementRef<HTMLAnchorElement>>;
 
   latestBlock$: Observable<BlockExtended>;
   outspendsSubscription: Subscription;
@@ -230,9 +231,6 @@ export class TransactionsListComponent implements OnInit, OnChanges, OnDestroy {
   }
 
   ngOnChanges(changes): void {
-    if (changes.debuggableInputs) {
-      this.debuggableSet = new Set(this.debuggableInputs);
-    }
     if (changes.inputIndex || changes.outputIndex || changes.rowLimit) {
       this.inputRowLimit = Math.max(this.rowLimit, (this.inputIndex || 0) + 3);
       this.outputRowLimit = Math.max(this.rowLimit, (this.outputIndex || 0) + 3);
@@ -354,6 +352,7 @@ export class TransactionsListComponent implements OnInit, OnChanges, OnDestroy {
             }
           }
         }
+        this.markDebuggableInputs(tx);
 
         tx.largeInput = tx.largeInput || tx.vin.some(vin => (vin?.prevout?.value > 1000000000));
         tx.largeOutput = tx.vout.some(vout => (vout?.value > 1000000000));
@@ -374,6 +373,12 @@ export class TransactionsListComponent implements OnInit, OnChanges, OnDestroy {
           this.refreshChannels$.next(txIds);
         }
       }
+    }
+  }
+
+  private markDebuggableInputs(tx: Transaction): void {
+    if (this.debuggable && !this.isLiquid) {
+      tx._debuggable = tx.vin.map(vin => isDebuggable(vin));
     }
   }
 
@@ -569,6 +574,7 @@ export class TransactionsListComponent implements OnInit, OnChanges, OnDestroy {
           for (const [index, vin] of temp.entries()) {
             newTx.vin[index].isInscription = vin.isInscription;
           }
+          this.markDebuggableInputs(tx);
           this.loadLiquidAssetData();
           this.ref.markForCheck();
         });
@@ -611,10 +617,14 @@ export class TransactionsListComponent implements OnInit, OnChanges, OnDestroy {
   }
 
   selectDebugInput(vinIndex: number): boolean {
-    if (this.debuggableSet.has(vinIndex) && this.debugIndex !== vinIndex && !window.getSelection()?.toString()) {
+    if (this.debugIndex !== vinIndex && !window.getSelection()?.toString()) {
       this.debugInput.emit(vinIndex);
     }
     return false;
+  }
+
+  focusDebugLink(vinIndex: number): void {
+    this.debugLinks.find(link => link.nativeElement.dataset.vin === String(vinIndex))?.nativeElement.focus();
   }
 
   toggleShowFullScript(vinIndex: number): void {
