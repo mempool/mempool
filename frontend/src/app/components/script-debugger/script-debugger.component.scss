@@ -465,14 +465,14 @@
   padding: 8px 12px;
   font-size: 13px;
   position: absolute;
-  max-width: 300px;
+  width: max-content;
+  max-width: min(300px, max(160px, var(--room, 300px)));
   user-select: text; // so hex values and descriptions can be copied
 
   &.mobile {
     position: static;
+    width: auto;
     max-width: none;
-    height: 128px;
-    overflow-y: auto;
   }
 
   .tooltip-title {
