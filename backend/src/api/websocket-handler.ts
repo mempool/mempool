@@ -3,7 +3,7 @@ import * as WebSocket from 'ws';
 import {
   BlockExtended, TransactionExtended, MempoolTransactionExtended, WebsocketResponse,
   OptimizedStatistic, ILoadingIndicators, GbtCandidates, TxTrackingInfo,
-  MempoolDelta, MempoolDeltaTxids, CpfpInfo
+  MempoolDelta, MempoolDeltaTxids, CpfpInfo, MempoolBlockWithTransactions
 } from '../mempool.interfaces';
 import blocks from './blocks';
 import memPool from './mempool';
@@ -31,6 +31,7 @@ interface AddressTransactions {
 }
 import { calculateMempoolTxCpfp } from './cpfp';
 import stratumApi, { StratumJob } from './services/stratum';
+import pLimit from '../utils/p-limit';
 
 // valid 'want' subscriptions
 const wantable = [
@@ -55,6 +56,10 @@ class WebsocketHandler {
   private mempoolSequence: number = 0;
 
   private accelerations: Record<string, Acceleration> = {};
+
+  private snapshotCache: { blocks?: MempoolBlockWithTransactions[], sequence?: number, serialized: { [key: string]: string } } = { serialized: {} };
+  private trackedTxLookups = new Map<string, Promise<MempoolTransactionExtended>>();
+  private trackedTxLookupLimiter = pLimit(8);
 
   private MAX_BUFFERED_AMOUNT = config.MEMPOOL.MAX_BUFFERED_AMOUNT;
   public MAX_MESSAGE_SIZE = config.MEMPOOL.MAX_MESSAGE_SIZE;
@@ -148,6 +153,11 @@ class WebsocketHandler {
               return;
             }
 
+            if (client.bufferedAmount > this.MAX_BUFFERED_AMOUNT) {
+              client.terminate();
+              return;
+            }
+
             const parsedMessage: WebsocketResponse = JSON.parse(message as any);
             const response = {};
 
@@ -205,16 +215,20 @@ class WebsocketHandler {
                       } else {
                         // tx.prevout is missing from transactions when in bitcoind mode
                         try {
-                          const fullTx = await transactionUtils.$getMempoolTransactionExtended(tx.txid, true);
-                          response['tx'] = JSON.stringify(fullTx);
+                          const fullTx = await this.$lookupTrackedTx(client, trackTxid);
+                          if (fullTx) {
+                            response['tx'] = JSON.stringify(fullTx);
+                          }
                         } catch (e) {
                           logger.debug('Error finding transaction: ' + (e instanceof Error ? e.message : e));
                         }
                       }
                     } else {
                       try {
-                        const fullTx = await transactionUtils.$getMempoolTransactionExtended(client['track-tx'], true);
-                        response['tx'] = JSON.stringify(fullTx);
+                        const fullTx = await this.$lookupTrackedTx(client, trackTxid);
+                        if (fullTx) {
+                          response['tx'] = JSON.stringify(fullTx);
+                        }
                       } catch (e) {
                         logger.debug('Error finding transaction. ' + (e instanceof Error ? e.message : e));
                         client['track-mempool-tx'] = parsedMessage['track-tx'];
@@ -371,12 +385,11 @@ class WebsocketHandler {
               const index = parsedMessage['track-mempool-block'];
               if (Number.isInteger(index) && index >= 0 && index < config.MEMPOOL.MEMPOOL_BLOCKS_AMOUNT) {
                 client['track-mempool-block'] = index;
-                const mBlocksWithTransactions = mempoolBlocks.getMempoolBlocksWithTransactions();
-                response['projected-block-transactions'] = JSON.stringify({
+                response['projected-block-transactions'] = this.getCachedSnapshot(`projected-block-transactions-${index}`, () => ({
                   index: index,
                   sequence: this.mempoolSequence,
-                  blockTransactions: (mBlocksWithTransactions[index]?.transactions || []).map(mempoolBlocks.compressTx),
-                });
+                  blockTransactions: (mempoolBlocks.getMempoolBlocksWithTransactions()[index]?.transactions || []).map(mempoolBlocks.compressTx),
+                }));
               } else {
                 client['track-mempool-block'] = null;
               }
@@ -385,7 +398,8 @@ class WebsocketHandler {
             if (parsedMessage && parsedMessage['track-rbf'] !== undefined) {
               if (['all', 'fullRbf'].includes(parsedMessage['track-rbf'])) {
                 client['track-rbf'] = parsedMessage['track-rbf'];
-                response['rbfLatest'] = JSON.stringify(rbfCache.getRbfTrees(parsedMessage['track-rbf'] === 'fullRbf'));
+                const fullRbf = parsedMessage['track-rbf'] === 'fullRbf';
+                response['rbfLatest'] = this.getCachedSnapshot(`rbfLatest-${parsedMessage['track-rbf']}`, () => rbfCache.getRbfTrees(fullRbf));
               } else {
                 client['track-rbf'] = false;
               }
@@ -685,6 +699,7 @@ class WebsocketHandler {
     if (memPool.isInSync()) {
       this.mempoolSequence++;
     }
+    this.snapshotCache.serialized = {};
 
     const replacedTransactions: { replaced: string, by: TransactionExtended }[] = [];
     for (const tx of newTransactions) {
@@ -1123,6 +1138,7 @@ class WebsocketHandler {
     if (memPool.isInSync()) {
       this.mempoolSequence++;
     }
+    this.snapshotCache.serialized = {};
 
     const replacedTransactions: { replaced: string, by: TransactionExtended }[] = [];
     for (const txid of Object.keys(rbfTransactions)) {
@@ -1379,6 +1395,44 @@ class WebsocketHandler {
         }
       });
     }
+  }
+
+  private getCachedSnapshot(key: string, build: () => unknown): string {
+    const mBlocks = mempoolBlocks.getMempoolBlocksWithTransactions();
+    if (this.snapshotCache.blocks !== mBlocks || this.snapshotCache.sequence !== this.mempoolSequence) {
+      this.snapshotCache = { blocks: mBlocks, sequence: this.mempoolSequence, serialized: {} };
+    }
+    if (this.snapshotCache.serialized[key] === undefined) {
+      this.snapshotCache.serialized[key] = JSON.stringify(build());
+    }
+    return this.snapshotCache.serialized[key];
+  }
+
+  private $lookupTrackedTx(client: WebSocket.WebSocket, txid: string): Promise<MempoolTransactionExtended | null> {
+    const pending: { txid: string, request: Promise<MempoolTransactionExtended | null> } | undefined = client['track-tx-lookup'];
+    if (pending?.txid === txid) {
+      return pending.request;
+    }
+    const request = (pending ? pending.request.catch(() => null) : Promise.resolve(null)).then(() => {
+      if (client.readyState !== WebSocket.OPEN || client['track-tx'] !== txid) {
+        return null;
+      }
+      let lookup = this.trackedTxLookups.get(txid);
+      if (!lookup) {
+        lookup = this.trackedTxLookupLimiter(() => transactionUtils.$getMempoolTransactionExtended(txid, true))
+          .finally(() => this.trackedTxLookups.delete(txid));
+        this.trackedTxLookups.set(txid, lookup);
+      }
+      return lookup;
+    });
+    const entry = { txid, request };
+    client['track-tx-lookup'] = entry;
+    request.catch(() => null).finally(() => {
+      if (client['track-tx-lookup'] === entry) {
+        delete client['track-tx-lookup'];
+      }
+    });
+    return request;
   }
 
   private send(client: WebSocket.WebSocket, data: string): void {
