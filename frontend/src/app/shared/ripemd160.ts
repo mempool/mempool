@@ -1,4 +1,4 @@
-export const digestLength: number = 20;
+export const digestLength = 20;
 
 // message word selection, left and right lines
 const R = [
@@ -34,10 +34,18 @@ const K = [0x00000000, 0x5a827999, 0x6ed9eba1, 0x8f1bbcdc, 0xa953fd4e];
 const KR = [0x50a28be6, 0x5c4dd124, 0x6d703ef3, 0x7a6d76e9, 0x00000000];
 
 function f(j: number, x: number, y: number, z: number): number {
-  if (j < 16) { return x ^ y ^ z; }
-  if (j < 32) { return (x & y) | (~x & z); }
-  if (j < 48) { return (x | ~y) ^ z; }
-  if (j < 64) { return (x & z) | (y & ~z); }
+  if (j < 16) {
+    return x ^ y ^ z;
+  }
+  if (j < 32) {
+    return (x & y) | (~x & z);
+  }
+  if (j < 48) {
+    return (x | ~y) ^ z;
+  }
+  if (j < 64) {
+    return (x & z) | (y & ~z);
+  }
   return x ^ (y | ~z);
 }
 
@@ -45,7 +53,6 @@ function rotl(x: number, n: number): number {
   return (x << n) | (x >>> (32 - n));
 }
 
-// Returns RIPEMD-160 hash of data.
 export function ripemd160(data: Uint8Array): Uint8Array {
   // pad: 0x80, zeros to 56 mod 64, then the bit length as 64-bit little-endian
   const padded = new Uint8Array(((data.length + 8) >> 6) * 64 + 64);
@@ -84,5 +91,3 @@ export function ripemd160(data: Uint8Array): Uint8Array {
   }
   return out;
 }
-
-export default ripemd160;

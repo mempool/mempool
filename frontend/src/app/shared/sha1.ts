@@ -1,4 +1,4 @@
-export const digestLength: number = 20;
+export const digestLength = 20;
 
 function rotl(x: number, n: number): number {
   return (x << n) | (x >>> (32 - n));
@@ -52,5 +52,3 @@ export function sha1(data: Uint8Array): Uint8Array {
   }
   return out;
 }
-
-export default sha1;

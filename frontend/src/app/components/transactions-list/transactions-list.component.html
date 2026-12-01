@@ -298,9 +298,9 @@
                         </tr>
                         <tr>
                           <td i18n="transactions-list.previous-output-type">Previous output type</td>
-                          @if (debuggableSet.has(vindex)) {
+                          @if (tx._debuggable?.[vindex]) {
                             <td style="text-align: left;">
-                              <a href="" (click)="selectDebugInput(vindex)" class="debug-link" ngbTooltip="debug script" i18n-ngbTooltip="shared.debug-script">
+                              <a href="" #debugLink [attr.data-vin]="vindex" [attr.aria-expanded]="debugIndex === vindex" [attr.aria-controls]="debugIndex === vindex ? 'script-debugger' : null" (click)="selectDebugInput(vindex)" class="debug-link" ngbTooltip="debug script" i18n-ngbTooltip="shared.debug-script">
                                 <span class="script">
                                   <fa-icon [icon]="['fas', 'code']" [fixedWidth]="true"></fa-icon>
                                 </span>

@@ -164,8 +164,11 @@
 	cursor: pointer;
 }
 
-.debug-link	{
+.debug-link {
 	cursor: pointer;
+	display: inline-block;
+	padding: 5px 0;
+	margin: -5px 0;
 }
 
 .mobile-bottomcol {
@@ -286,12 +289,10 @@ h2 {
 	background-color: var(--stat-box-bg);
 }
 
-// input open in the script debugger
 .debugging {
 	box-shadow: inset 3px 0 0 var(--info);
 	background-color: color-mix(in srgb, var(--info) 6%, transparent);
 }
-
 
 .sigged {
 	background-color: color-mix(in srgb, var(--fg) 12%, transparent);
