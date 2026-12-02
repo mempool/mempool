@@ -12,6 +12,7 @@ export interface ScriptOp {
   code: number | null; // null for witness items, which have no opcode byte
   name: string;
   data?: string;
+  prefix?: string;
   section: ScriptSection;
   inner?: ScriptSection; // nested box inside a template: where the hash comes from
   label?: string;
@@ -507,6 +508,7 @@ export function parseScript(hex: string, section: ScriptSection): ScriptOp[] {
   const ops: ScriptOp[] = [];
   let i = 0;
   while (i < buf.length && ops.length <= MAX_OPS) {
+    const start = i;
     const code = buf[i++];
     const op: ScriptOp = { code, name: OPCODES[code].name, section };
     if (code >= 0x01 && code <= 0x4e) {
@@ -523,13 +525,18 @@ export function parseScript(hex: string, section: ScriptSection): ScriptOp[] {
       }
       if (!(i + length <= buf.length)) { // also catches a missing PUSHDATA length (NaN)
         op.error = errors.truncated;
+        op.prefix = uint8ArrayToHexString(buf.slice(start));
         ops.push(op);
         break;
       }
+      op.prefix = uint8ArrayToHexString(buf.slice(start, i));
       op.data = uint8ArrayToHexString(buf.slice(i, i + length));
       i += length;
-    } else if (code === 0x00) {
-      op.data = '';
+    } else {
+      op.prefix = uint8ArrayToHexString(buf.slice(start, i));
+      if (code === 0x00) {
+        op.data = '';
+      }
     }
     ops.push(op);
   }
