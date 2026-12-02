@@ -15,12 +15,12 @@ jobs:
     if: "(github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'ops') && !contains(github.head_ref, 'ops/')) || github.event_name == 'push'"
     strategy:
       matrix:
-        node: ["26.13.1"]
+        node: ["26.14.0"]
         flavor: ["dev", "prod"]
       fail-fast: false
     runs-on: mempool-ci
 
-    name: Backend (${{ matrix.flavor }}) - node ${{ matrix.node }}
+    name: Backend (${{ matrix.flavor }})
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -100,7 +100,7 @@ jobs:
     name: "Cache assets for builds"
     strategy:
       matrix:
-        node: ["26.13.1"]
+        node: ["26.14.0"]
     runs-on: mempool-ci
     steps:
       - name: Checkout
@@ -209,12 +209,12 @@ jobs:
     if: "(github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'ops') && !contains(github.head_ref, 'ops/')) || github.event_name == 'push'"
     strategy:
       matrix:
-        node: ["26.13.1"]
+        node: ["26.14.0"]
         flavor: ["dev", "prod"]
       fail-fast: false
     runs-on: mempool-ci
 
-    name: Frontend (${{ matrix.flavor }}) - node ${{ matrix.node }}
+    name: Frontend (${{ matrix.flavor }})
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -314,7 +314,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node: ["26.13.1"]
+        node: ["26.14.0"]
         module: ["mempool", "liquid", "testnet4"]
 
     name: E2E tests for ${{ matrix.module }}
