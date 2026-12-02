@@ -12,8 +12,15 @@
 <div class="box">
   <div class="debugger" *ngIf="program; else unsupported">
     <div class="pane-wrap script-wrap">
+      <button type="button" class="btn btn-secondary btn-xs view-toggle" (click)="toggleView()">
+        @if (view === 'hex') {
+          <ng-container i18n="script-debugger.view-blocks">Blocks</ng-container>
+        } @else {
+          <ng-container i18n="script-debugger.view-hex">Hex</ng-container>
+        }
+      </button>
       <div class="script-pane fade-edges" #scriptPane>
-        <svg [attr.width]="svgWidth" [attr.height]="svgHeight" [style.--block-font.px]="blockFont" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+        <svg [attr.width]="svgWidth" [attr.height]="svgHeight" [style.--block-font.px]="blockFont" [style.--hex-font.px]="hexFont" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
           <g *ngFor="let box of visibleBoxes; trackBy: trackByIndex" class="section-box" [class.inner]="box.inner">
             <rect class="box-border" [attr.x]="box.x" [attr.y]="box.y" [attr.width]="box.width" [attr.height]="box.height" rx="4" />
             <rect class="box-label-bg" [attr.x]="box.x + 8" [attr.y]="box.y - 8" [attr.width]="box.label.length * labelCharW + 10" height="16" />
@@ -23,28 +30,41 @@
             [attr.x1]="guide.x" [attr.y1]="guide.y1" [attr.x2]="guide.x" [attr.y2]="guide.y2" />
           <g *ngFor="let block of visibleBlocks; trackBy: trackByBlock"
             class="block op-{{ block.category }}"
+            [class.hex-block]="block.segments"
             [class.current]="block === currentBlock"
             [class.not-executed]="block.notExecuted"
             [class.error]="block === currentBlock && step?.error"
             [class.dim-in]="dimStagger.has(block.ops[0])"
             [style.--i]="dimStagger.get(block.ops[0])"
             (click)="goToBlock(block)">
-            <ng-container *ngIf="block.hexW">
-              <rect class="hex-bg" [attr.x]="block.x" [attr.y]="block.y" [attr.width]="block.hexW" [attr.height]="blockH" />
-              <text class="hex" [attr.x]="block.x + block.hexW / 2" [attr.y]="block.y + blockH / 2 + blockFont * 0.35" text-anchor="middle">{{ block.hex }}</text>
-            </ng-container>
-            <rect class="name-bg" [attr.x]="block.x + block.hexW" [attr.y]="block.y" [attr.width]="block.width - block.hexW" [attr.height]="blockH" />
-            <text class="name" [attr.x]="block.x + block.hexW + 10" [attr.y]="block.y + blockH / 2 + blockFont * 0.35">{{ block.name }}</text>
+            @if (block.segments) {
+              <ng-container *ngFor="let segment of block.segments; trackBy: trackByIndex">
+                <rect class="segment-hit" [attr.x]="segment.x" [attr.y]="segment.y - (rowH - segH) / 2" [attr.width]="segment.width + hexGap" [attr.height]="rowH" />
+                <text class="segment-{{ segment.kind }}" [attr.x]="segment.x + segment.width / 2" [attr.y]="segment.y + segH / 2 + hexFont * 0.35" [attr.textLength]="segment.textW || null" text-anchor="middle">{{ segment.text }}</text>
+              </ng-container>
+            } @else {
+              <ng-container *ngIf="block.hexW">
+                <rect class="hex-bg" [attr.x]="block.x" [attr.y]="block.y" [attr.width]="block.hexW" [attr.height]="blockH" />
+                <text class="hex" [attr.x]="block.x + block.hexW / 2" [attr.y]="block.y + blockH / 2 + blockFont * 0.35" text-anchor="middle">{{ block.hex }}</text>
+              </ng-container>
+              <rect class="name-bg" [attr.x]="block.x + block.hexW" [attr.y]="block.y" [attr.width]="block.width - block.hexW" [attr.height]="blockH" />
+              <text class="name" [attr.x]="block.x + block.hexW + 10" [attr.y]="block.y + blockH / 2 + blockFont * 0.35">{{ block.name }}</text>
+            }
           </g>
-          <g *ngFor="let chip of chips; trackBy: trackByIndex" class="chip chip-{{ chip.kind }}" [class.current]="chip.step === index" (click)="goTo(chip.step)">
+          <g *ngFor="let chip of chips; trackBy: trackByIndex" class="chip chip-{{ chip.kind }}" [class.current]="chip.step === index" (click)="goToChip(chip)">
             <rect [attr.x]="chip.x" [attr.y]="chip.y" [attr.width]="chip.width" [attr.height]="chipH" rx="12" />
             <text [attr.x]="chip.x + chip.width / 2" [attr.y]="chip.y + chipH / 2 + 4" text-anchor="middle">{{ chip.label }}</text>
           </g>
-          <path *ngIf="anchor as a" class="pc" [class.idle]="!currentBlock && !currentChip" d="M -11,-6 L -4,0 L -11,6 Z"
-            [style.transform]="'translate(' + a.x + 'px, ' + (a.y + a.h / 2) + 'px)'" />
+          @if (view === 'hex') {
+            <path *ngIf="hexMarker as m" class="pc" d="M -5,-7 L 5,-7 L 0,-1 Z"
+              [style.transform]="'translate(' + m.x + 'px, ' + m.y + 'px)'" />
+          } @else {
+            <path *ngIf="anchor as a" class="pc" [class.idle]="!currentBlock && !currentChip" d="M -11,-6 L -4,0 L -11,6 Z"
+              [style.transform]="'translate(' + a.x + 'px, ' + (a.y + a.h / 2) + 'px)'" />
+          }
         </svg>
 
-        <div class="debugger-tooltip" #tooltipEl aria-live="polite" *ngIf="!isMobile && tooltip && anchor as a">
+        <div class="debugger-tooltip" #tooltipEl aria-live="polite" *ngIf="!isMobile && !tooltipHidden && tooltip && anchor as a">
           <ng-container *ngTemplateOutlet="tooltipContent; context: { $implicit: tooltip }"></ng-container>
         </div>
       </div>
@@ -111,8 +131,8 @@
     <span>{{ t.label || t.title }}</span>
     <span class="not-executed-badge" *ngIf="t.notExecuted" i18n="script-debugger.not-executed">not executed</span>
   </div>
-  <div class="tooltip-text" *ngIf="t.text">{{ t.text }}</div>
-  <div class="tooltip-hex" *ngIf="t.hex">{{ t.hex }}</div>
+  <div class="tooltip-text" *ngIf="t.text && (!t.hex || view === 'hex')">{{ t.text }}</div>
+  <div class="tooltip-hex" *ngIf="t.hex && tooltipHex(t.hex) as hex">{{ hex }}</div>
   <div class="tooltip-error" *ngIf="t.error">{{ t.error }}</div>
   <div class="tooltip-note" *ngIf="t.note">{{ t.note }}</div>
 </ng-template>

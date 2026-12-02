@@ -296,6 +296,35 @@
   }
 }
 
+.hex-block {
+  .segment-hit {
+    fill: transparent;
+  }
+
+  text {
+    font-family: monospace;
+    font-size: var(--hex-font, 16px);
+    font-weight: normal;
+
+    &.segment-prefix {
+      font-weight: 700;
+      fill: color-mix(in srgb, var(--op-color) 70%, white);
+    }
+
+    &.segment-elided,
+    &.segment-empty {
+      font-style: italic;
+    }
+  }
+}
+
+.view-toggle {
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  z-index: 1;
+}
+
 // handover and end steps
 .chip {
   cursor: pointer;
@@ -482,6 +511,12 @@
     padding-bottom: 6px;
     margin-bottom: 6px;
     border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+
+    &:last-child {
+      padding-bottom: 0;
+      margin-bottom: 0;
+      border-bottom: none;
+    }
 
     &.valid {
       color: var(--green);
