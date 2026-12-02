@@ -1,5 +1,5 @@
 import '@angular/localize/init';
-import { ScriptInfo } from '@app/shared/script.utils';
+import { postQuantumScheme, ScriptInfo } from '@app/shared/script.utils';
 import { Vin, Vout } from '@interfaces/electrs.interface';
 import { BECH32_CHARS_LW, BASE58_CHARS, HEX_CHARS } from '@app/shared/regex.utils';
 import { parseTaproot } from './transaction.utils';
@@ -19,6 +19,7 @@ export type AddressType = 'fee'
   | 'v1_p2tr'
   | 'confidential'
   | 'anchor'
+  | 'nonstandard'
   | 'unknown'
 
 const ADDRESS_PREFIXES = {
@@ -210,10 +211,12 @@ export class AddressTypeInfo {
         const v = vin[0];
         this.processScript(new ScriptInfo('scriptpubkey', v.prevout.scriptpubkey, v.prevout.scriptpubkey_asm));
       }
-    } else if (this.type === 'unknown') {
+    } else if (this.type === 'unknown' || this.type === 'nonstandard') {
       for (const v of vin) {
         if (v.prevout?.scriptpubkey === '51024e73') {
           this.type = 'anchor';
+        } else if (postQuantumScheme(v.prevout?.scriptpubkey)) {
+          this.processScript(new ScriptInfo('scriptpubkey', v.prevout.scriptpubkey, v.prevout.scriptpubkey_asm));
         }
       }
     }
@@ -225,9 +228,11 @@ export class AddressTypeInfo {
       if (!this.scripts.size) {
         this.processScript(new ScriptInfo('scriptpubkey', output.scriptpubkey, output.scriptpubkey_asm));
       }
-    } else if (this.type === 'unknown') {
+    } else if (this.type === 'unknown' || this.type === 'nonstandard') {
       if (output.scriptpubkey === '51024e73') {
         this.type = 'anchor';
+      } else if (postQuantumScheme(output.scriptpubkey)) {
+        this.processScript(new ScriptInfo('scriptpubkey', output.scriptpubkey, output.scriptpubkey_asm));
       }
     }
   }

@@ -1,5 +1,7 @@
 import { dates } from './i18n/dates';
 import { ParsedTaproot } from './transaction.utils';
+import { hash } from './sha256';
+import { bytesToHex, hexToBytes } from './ord/inscription.utils';
 
 const opcodes = {
   OP_FALSE: 0,
@@ -171,6 +173,8 @@ export const ScriptTemplates: { [type: string]: (...args: any) => ScriptTemplate
   ln_anchor_swept: () => ({ type: 'ln_anchor_swept', label: 'Swept Lightning Anchor' }),
   multisig: (m: number, n: number) => ({ type: 'multisig', m, n, label: $localize`:@@address-label.multisig:Multisig ${m}:multisigM: of ${n}:multisigN:` }),
   anchor: () => ({ type: 'anchor', label: 'anchor' }),
+  pqb: () => ({ type: 'pqb', label: 'PQB' }),
+  qsb: () => ({ type: 'qsb', label: 'QSB' }),
 };
 
 export class ScriptInfo {
@@ -192,7 +196,7 @@ export class ScriptInfo {
       this.vinId = vinId;
     }
     if (this.asm) {
-      this.template = detectScriptTemplate(this.type, this.asm, witness);
+      this.template = detectScriptTemplate(this.type, this.asm, witness, this.hex);
     }
   }
 
@@ -210,7 +214,12 @@ export class ScriptInfo {
 }
 
 /** parses an inner_witnessscript + witness stack, and detects named script types */
-export function detectScriptTemplate(type: ScriptType, script_asm: string, witness?: string[]): ScriptTemplate | undefined {
+export function detectScriptTemplate(type: ScriptType, script_asm: string, witness?: string[], script_hex?: string): ScriptTemplate | undefined {
+  const scheme = type === 'scriptpubkey' && postQuantumScheme(script_hex);
+  if (scheme) {
+    return ScriptTemplates[scheme]();
+  }
+
   if (type === 'inner_witnessscript' && witness?.length) {
     if (script_asm.indexOf('OP_DEPTH OP_PUSHNUM_12 OP_EQUAL OP_IF OP_PUSHNUM_11') === 0 || script_asm.indexOf('OP_PUSHNUM_15 OP_CHECKMULTISIG OP_IFDUP OP_NOTIF OP_PUSHBYTES_2') === 1259) {
       if (witness.length > 11) {
@@ -274,6 +283,50 @@ export function detectScriptTemplate(type: ScriptType, script_asm: string, witne
   }
 
   return;
+}
+
+const PQB_MASKED_SHA256 = 'f298beb86ad45a0c210e52a93bd1cf45d145899af88d8909f06840a60024d99b';
+
+/** detects a fireblocks-labs/pqb v1 lock: a 4,696-byte script whose sha256, with every 20-byte push (the seed-derived hashes) zeroed, matches PQB v1 */
+export function isPqbScript(hex: string): boolean {
+  if (hex?.length !== 9392) {
+    return false;
+  }
+  const script = hexToBytes(hex);
+  let i = 0;
+  while (i < script.length) {
+    const op = script[i++];
+    if (op === 0 || op > 0x4e) {
+      continue;
+    }
+    let length = op;
+    if (op === 0x4c) {
+      length = script[i];
+      i += 1;
+    } else if (op === 0x4d) {
+      length = script[i] | (script[i + 1] << 8);
+      i += 2;
+    } else if (op === 0x4e) {
+      length = (script[i] | (script[i + 1] << 8) | (script[i + 2] << 16) | (script[i + 3] << 24)) >>> 0;
+      i += 4;
+    }
+    if (length === 20) {
+      script.fill(0, i, i + 20);
+    }
+    i += length;
+  }
+  return bytesToHex(hash(script)) === PQB_MASKED_SHA256;
+}
+
+// every lock built by StarkWare's QSB tool starts by pushing the same pinning signature, derived from the label 'qsb_pin_nonce'
+const QSB_PREFIX = '383035022100cd5d30548bce1250c3c711be4b9a92d2716a8942d44d60954bfc8cd784658fa9021046a0e8dfe7826f5522c56def38a8f75e01';
+
+/** the post-quantum lock scheme a script follows (fireblocks-labs/pqb v1 or StarkWare's QSB), if any */
+export function postQuantumScheme(hex: string): 'pqb' | 'qsb' | undefined {
+  if (hex?.startsWith(QSB_PREFIX)) {
+    return 'qsb';
+  }
+  return isPqbScript(hex) ? 'pqb' : undefined;
 }
 
 /** Returns the last push of a script as a number, the push can be OP_0, OP_PUSHNUM_<1-16>, or OP_PUSHBYTES_<1-75> */
