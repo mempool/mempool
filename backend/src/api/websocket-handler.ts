@@ -57,8 +57,8 @@ class WebsocketHandler {
 
   private accelerations: Record<string, Acceleration> = {};
 
-  private snapshotCache: { blocks?: MempoolBlockWithTransactions[], sequence?: number, serialized: { [key: string]: string } } = { serialized: {} };
-  private trackedTxLookups = new Map<string, Promise<MempoolTransactionExtended>>();
+  private snapshotCache: { blocks?: MempoolBlockWithTransactions[], sequence?: number, rbfRevision?: number, serialized: { [key: string]: string } } = { serialized: {} };
+  private trackedTxLookups = new Map<string, { clients: Set<WebSocket.WebSocket>, request: Promise<MempoolTransactionExtended | null> }>();
   private trackedTxLookupLimiter = pLimit(8);
 
   private MAX_BUFFERED_AMOUNT = config.MEMPOOL.MAX_BUFFERED_AMOUNT;
@@ -1399,8 +1399,9 @@ class WebsocketHandler {
 
   private getCachedSnapshot(key: string, build: () => unknown): string {
     const mBlocks = mempoolBlocks.getMempoolBlocksWithTransactions();
-    if (this.snapshotCache.blocks !== mBlocks || this.snapshotCache.sequence !== this.mempoolSequence) {
-      this.snapshotCache = { blocks: mBlocks, sequence: this.mempoolSequence, serialized: {} };
+    const rbfRevision = rbfCache.getRevision();
+    if (this.snapshotCache.blocks !== mBlocks || this.snapshotCache.sequence !== this.mempoolSequence || this.snapshotCache.rbfRevision !== rbfRevision) {
+      this.snapshotCache = { blocks: mBlocks, sequence: this.mempoolSequence, rbfRevision, serialized: {} };
     }
     if (this.snapshotCache.serialized[key] === undefined) {
       this.snapshotCache.serialized[key] = JSON.stringify(build());
@@ -1413,17 +1414,33 @@ class WebsocketHandler {
     if (pending?.txid === txid) {
       return pending.request;
     }
-    const request = (pending ? pending.request.catch(() => null) : Promise.resolve(null)).then(() => {
-      if (client.readyState !== WebSocket.OPEN || client['track-tx'] !== txid) {
+    const isWaiting = (waiter: WebSocket.WebSocket): boolean => waiter.readyState === WebSocket.OPEN && waiter['track-tx'] === txid;
+    const request: Promise<MempoolTransactionExtended | null> = (pending ? pending.request.catch(() => null) : Promise.resolve(null)).then(() => {
+      if (client['track-tx-lookup'] !== entry || !isWaiting(client)) {
         return null;
       }
       let lookup = this.trackedTxLookups.get(txid);
       if (!lookup) {
-        lookup = this.trackedTxLookupLimiter(() => transactionUtils.$getMempoolTransactionExtended(txid, true))
-          .finally(() => this.trackedTxLookups.delete(txid));
+        const clients = new Set<WebSocket.WebSocket>();
+        const release = (): void => {
+          if (this.trackedTxLookups.get(txid)?.clients === clients) {
+            this.trackedTxLookups.delete(txid);
+          }
+        };
+        lookup = {
+          clients,
+          request: this.trackedTxLookupLimiter(() => {
+            if (!Array.from(clients).some(isWaiting)) {
+              release();
+              return null;
+            }
+            return transactionUtils.$getMempoolTransactionExtended(txid, true);
+          }).finally(release),
+        };
         this.trackedTxLookups.set(txid, lookup);
       }
-      return lookup;
+      lookup.clients.add(client);
+      return lookup.request;
     });
     const entry = { txid, request };
     client['track-tx-lookup'] = entry;
