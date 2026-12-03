@@ -154,6 +154,25 @@
                 <td [attr.colspan]="tx['_showSignatures'] ? 4 : 3" class="details-container" >
                   <table class="table table-striped table-fixed table-borderless details-table mb-3">
                     <tbody>
+                      @if (tx._debuggable?.[vindex]) {
+                        <tr>
+                          <td i18n="transactions-list.debug-script">Debug script</td>
+                          <td style="text-align: left;">
+                            <a href="" #debugLink [attr.data-vin]="vindex" [attr.aria-expanded]="debugIndex === vindex" [attr.aria-controls]="debugIndex === vindex ? 'script-debugger' : null" (click)="selectDebugInput(vindex)" class="script-preview" [class.open]="debugIndex === vindex">
+                              @let preview = scriptPreview(vin);
+                              <span class="script-chips" #scriptChips [attr.data-tx]="i" [attr.data-vin]="vindex">
+                                @for (chip of preview.visible; track $index) {
+                                  <span class="script-chip op-{{ chip.category }}" [class.unlocking]="chip.unlocking" [class.starts-locking]="chip.startsLocking">{{ chip.name }}</span>
+                                }
+                                @if (preview.more) {
+                                  <span class="script-chip unlocking">{{ preview.more }}</span>
+                                }
+                              </span>
+                              <fa-icon class="script-preview-expand" [icon]="['fas', 'code']"></fa-icon>
+                            </a>
+                          </td>
+                        </tr>
+                      }
                       <ng-template [ngIf]="vin.scriptsig">
                         <tr>
                           <td i18n="transactions-list.scriptsig.asm|ScriptSig (ASM)">ScriptSig (ASM)</td>
@@ -298,20 +317,7 @@
                         </tr>
                         <tr>
                           <td i18n="transactions-list.previous-output-type">Previous output type</td>
-                          @if (tx._debuggable?.[vindex]) {
-                            <td style="text-align: left;">
-                              <a href="" #debugLink [attr.data-vin]="vindex" [attr.aria-expanded]="debugIndex === vindex" [attr.aria-controls]="debugIndex === vindex ? 'script-debugger' : null" (click)="selectDebugInput(vindex)" class="debug-link" ngbTooltip="debug script" i18n-ngbTooltip="shared.debug-script">
-                                <span class="script">
-                                  <fa-icon [icon]="['fas', 'code']" [fixedWidth]="true"></fa-icon>
-                                </span>
-                                <span>
-                                  {{ vin.prevout.scriptpubkey_type?.toUpperCase() }}
-                                </span>
-                              </a>
-                            </td>
-                          } @else {
-                            <td style="text-align: left;">{{ vin.prevout.scriptpubkey_type?.toUpperCase() }}</td>
-                          }
+                          <td style="text-align: left;">{{ vin.prevout.scriptpubkey_type?.toUpperCase() }}</td>
                         </tr>
                       </ng-template>
                     </tbody>

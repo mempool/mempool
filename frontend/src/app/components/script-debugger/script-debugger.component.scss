@@ -1,21 +1,6 @@
 :host {
   display: block;
   outline: none;
-  --op-push: var(--primary);
-  --op-stack: var(--red);
-  --op-arith: var(--green);
-  --op-compare: color-mix(in srgb, var(--info) 55%, black);
-  --op-crypto: var(--tertiary);
-  --op-flow: var(--orange);
-  --op-locktime: color-mix(in srgb, var(--yellow) 60%, black);
-  --op-disabled: var(--grey);
-  --op-invalid: var(--grey);
-}
-
-@each $category in push, stack, arith, compare, crypto, flow, locktime, disabled, invalid {
-  .op-#{$category} {
-    --op-color: var(--op-#{$category});
-  }
 }
 
 @mixin no-scrollbar {
@@ -305,10 +290,11 @@
     font-family: monospace;
     font-size: var(--hex-font, 16px);
     font-weight: normal;
+    fill: var(--fg);
 
     &.segment-prefix {
       font-weight: 700;
-      fill: color-mix(in srgb, var(--op-color) 70%, white);
+      fill: color-mix(in srgb, var(--op-color) 70%, var(--fg));
     }
 
     &.segment-elided,

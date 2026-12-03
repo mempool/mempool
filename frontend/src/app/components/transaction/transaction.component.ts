@@ -1083,8 +1083,8 @@ export class TransactionComponent implements OnInit, AfterViewInit, OnDestroy {
     return false;
   }
 
-  openScriptDebugger(vinIndex: number): void {
-    this.debugVin = vinIndex;
+  toggleScriptDebugger(vinIndex: number): void {
+    this.debugVin = this.debugVin === vinIndex ? null : vinIndex;
   }
 
   hideScriptDebugger(): void {
