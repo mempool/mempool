@@ -265,20 +265,176 @@
     filter: drop-shadow(0 0 6px var(--red));
   }
 
-  .hex-bg {
-    fill: color-mix(in srgb, var(--op-color) 55%, black);
-  }
-
-  .name-bg {
-    fill: color-mix(in srgb, var(--op-color) 80%, var(--stat-box-bg));
-  }
-
   text {
-    font-size: var(--block-font, 14px);
-    font-weight: 700;
-    fill: white;
     pointer-events: none;
   }
+}
+
+.code {
+  --indent: 2ch;
+  position: relative;
+  font-family: monospace;
+  line-height: var(--line-h);
+  color: var(--fg);
+  user-select: text;
+}
+
+.code-window {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+}
+
+.line {
+  display: flex;
+  align-items: center;
+  height: var(--line-h);
+  padding-right: 12px;
+  white-space: nowrap;
+  box-shadow: inset 2px 0 0 transparent;
+
+  &.current {
+    background: color-mix(in srgb, var(--info) 10%, transparent);
+    box-shadow: inset 2px 0 0 var(--info);
+  }
+
+  &.current.error {
+    background: color-mix(in srgb, var(--red) 12%, transparent);
+    box-shadow: inset 2px 0 0 var(--red);
+  }
+
+  &.not-executed > :not(.line-number, .fold-column, .hint-slot) {
+    opacity: 0.35;
+  }
+
+  button {
+    padding: 0;
+    border: none;
+    background: none;
+    font: inherit;
+    color: inherit;
+    cursor: pointer;
+    user-select: none;
+  }
+}
+
+.line-number {
+  flex: none;
+  width: calc(var(--gutter-ch) * 1ch + 20px);
+  padding-right: 8px !important;
+  text-align: right;
+  color: var(--grey);
+  user-select: none;
+
+  &:is(button):hover {
+    color: var(--info);
+  }
+}
+
+.line.current .line-number {
+  color: var(--fg);
+}
+
+.fold-column {
+  flex: none;
+  width: 2ch;
+  user-select: none;
+}
+
+.fold-toggle {
+  width: 100%;
+  color: var(--grey) !important;
+
+  &:hover {
+    color: var(--fg) !important;
+  }
+}
+
+// one guide per level, drawn at the left of each level's width
+.indent {
+  flex: none;
+  align-self: stretch;
+  width: calc(var(--level) * var(--indent));
+  background: repeating-linear-gradient(to right, color-mix(in srgb, var(--grey) 35%, transparent) 0 1px, transparent 1px var(--indent));
+}
+
+.code-text {
+  flex: none;
+}
+
+.op-name {
+  font-weight: 700;
+  color: color-mix(in srgb, var(--op-color) 65%, var(--fg));
+
+  &.empty {
+    font-weight: normal;
+    font-style: italic;
+    color: var(--grey);
+  }
+}
+
+.data {
+  color: var(--transparent-fg);
+}
+
+.expand {
+  padding: 0 0.5ch;
+  color: var(--info);
+  cursor: pointer;
+}
+
+.comment {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--grey);
+  font-style: italic;
+  user-select: none;
+}
+
+.code-text + .comment {
+  margin-left: 2ch;
+}
+
+.fold-line:hover {
+  color: var(--fg);
+}
+
+.step-line {
+  font-weight: 700;
+  color: var(--grey) !important;
+
+  &.valid {
+    color: var(--green) !important;
+  }
+
+  &.invalid {
+    color: var(--red) !important;
+  }
+}
+
+// takes the room the line has left in the pane without widening the code, so the hint is cut instead of scrolling
+.hint-slot {
+  display: flex;
+  flex: 1 1 0;
+  width: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.hint {
+  min-width: 0;
+  margin-left: 3ch;
+  padding: 0 8px;
+  border-radius: 3px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font: 12px/20px var(--bs-body-font-family);
+  color: var(--transparent-fg);
+  background: color-mix(in srgb, var(--fg) 8%, transparent);
+  user-select: none;
 }
 
 .hex-block {
@@ -304,11 +460,13 @@
   }
 }
 
-.view-toggle {
+.pane-controls {
   position: absolute;
   top: 6px;
   right: 8px;
   z-index: 1;
+  display: flex;
+  gap: 4px;
 }
 
 // handover and end steps
@@ -342,21 +500,11 @@
   }
 }
 
-.indent-guide {
-  stroke: var(--grey);
-  stroke-width: 1.5;
-  opacity: 0.35;
-}
-
-// program counter: points at the next opcode and slides between blocks
+// program counter of the hex view: points at the next opcode and slides between them
 .pc {
   fill: var(--fg);
   transition: transform 0.2s ease;
   pointer-events: none;
-
-  &.idle {
-    opacity: 0.4;
-  }
 }
 
 @keyframes pulse {
@@ -389,9 +537,8 @@
   to { opacity: 0; max-height: 0; padding-top: 0; padding-bottom: 0; margin-bottom: -4px; border-width: 0; }
 }
 
-@keyframes dim-in {
-  from { opacity: 0.5; }
-  to { opacity: 0.25; }
+@keyframes card-in {
+  from { opacity: 0; }
 }
 
 @keyframes shake {
@@ -419,12 +566,8 @@
     &.enter-replace.valid { animation: enter-replace 0.25s ease-out 0.15s both, valid-pulse 0.6s ease-out 0.4s; }
   }
 
-  .block.not-executed.dim-in {
-    animation: dim-in 0.25s ease both;
-    animation-delay: calc(var(--i, 0) * 40ms);
-  }
-
-  .block.current.error {
+  .block.current.error,
+  .line.current.error .code-text {
     animation: shake 0.3s ease;
   }
 }
@@ -452,10 +595,6 @@
     stroke-dasharray: 6 4;
   }
 
-  &.inner .box-border {
-    stroke-dasharray: 3 3;
-  }
-
   .box-label-bg {
     fill: var(--stat-box-bg);
   }
@@ -464,11 +603,6 @@
     font-size: 12px;
     font-weight: 700;
     fill: var(--fg);
-  }
-
-  &.inner .box-label {
-    font-weight: normal;
-    fill: var(--grey);
   }
 }
 
@@ -488,6 +622,14 @@
     position: static;
     width: auto;
     max-width: none;
+  }
+
+  // the hover card of a code line: shown after a short rest on the name, and never under the pointer's way
+  &.card {
+    z-index: 2;
+    pointer-events: none;
+    user-select: none;
+    animation: card-in 0.1s ease 0.25s both;
   }
 
   .tooltip-title {

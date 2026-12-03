@@ -1,29 +1,15 @@
 import { AfterViewChecked, AfterViewInit, ChangeDetectionStrategy, ChangeDetectorRef, Component, ElementRef, EventEmitter, HostBinding, Input, NgZone, OnChanges, OnDestroy, Output, SimpleChanges, ViewChild } from '@angular/core';
 import { Transaction } from '@interfaces/electrs.interface';
 import { StorageService } from '@app/services/storage.service';
-import { BudgetExceeded, buildProgram, HASH_OPS, isHandover, OP_ELSE, OP_ENDIF, OP_IF, OP_NOTIF, OpCategory, OPCODES, pushLabels, ScriptOp, ScriptProgram, ScriptSection, ScriptVM, Step, withinBudget } from '@app/shared/script-vm';
+import { BudgetExceeded, buildProgram, HASH_OPS, isHandover, OpCategory, OPCODES, pushLabels, ScriptOp, ScriptProgram, ScriptSection, ScriptVM, Step, withinBudget } from '@app/shared/script-vm';
 import { TxSigChecker } from '@app/shared/sighash';
-import { HEX_CHARS_PER_BYTE, HEX_EMPTY_LABEL, HEX_GAP, layoutHexSection, Segment } from '@components/script-debugger/hex-layout';
+import { HEX_CHARS_PER_BYTE, HEX_EMPTY_LABEL, HEX_GAP, layoutHexSection } from '@components/script-debugger/hex-layout';
+import type { HexBlock, HexSection } from '@components/script-debugger/hex-layout';
+import { layoutCodeSection } from '@components/script-debugger/code-lines';
+import type { CodeLine } from '@components/script-debugger/code-lines';
 
-interface Block {
-  ops: number[]; // more than one when a not-executed run is folded
-  x: number;
-  y: number;
-  width: number;
-  hexW: number; // 0 for witness items, which have no opcode byte
-  hex: string;
-  name: string;
-  category: OpCategory;
+interface Block extends HexBlock {
   notExecuted: boolean;
-  height: number;
-  segments?: Segment[];
-}
-
-interface SectionLayout {
-  next: number;
-  y: number;
-  right: number;
-  indent: number;
 }
 
 interface Box {
@@ -32,7 +18,15 @@ interface Box {
   width: number;
   height: number;
   label: string;
-  inner?: boolean;
+}
+
+// the hover card of a code line: what it says, and the hovered element's place in the script pane
+interface Card {
+  tooltip: Tooltip;
+  hex?: string;
+  left: number;
+  top: number;
+  bottom: number;
 }
 
 // a stack value, and a key that only changes when the item does (its position from the bottom + its value),
@@ -83,19 +77,25 @@ function scrollBehavior(animate = true): ScrollBehavior {
 
 const PAD = 16;
 const BOX_PAD = 16; // leaves room for the ▶ marker left of the blocks
-const INNER_PAD = 6;
-const INNER_LABEL_GAP = 14; // room above a nested box for its label on the top edge
-const INNER_GAP = 8; // space below a nested box
 const STACK_DRAWN = 25; // stack items drawn from the top (the pane shows ~10); "+N more" draws the rest on demand
 const RENDER_MARGIN = 2000; // px drawn above and below the visible part of the script pane: generous, so fast scrolling doesn't outrun it
-const INDENT = 16; // per IF / NOTIF nesting level, like code
 const MAX_INDENT_LEVELS = 20;
 const BOX_GAP = 18;
-// block sizes: desktop, mobile; charW is a fallback estimate of the bold block font's character width when text can't be measured (SSR)
+// sizes: desktop, mobile; charW is a fallback estimate of the bold label font's character width when text can't be measured (SSR)
 const SIZES = {
-  desktop: { blockH: 34, hexW: 40, font: 16, charW: 10.5, rowH: 30, segH: 22, hexFont: 16 },
-  mobile: { blockH: 36, hexW: 36, font: 14, charW: 9.2, rowH: 32, segH: 24, hexFont: 14 }, // taller blocks, easier to tap
+  desktop: { font: 16, charW: 10.5, rowH: 30, segH: 22, hexFont: 16, lineH: 24, codeFont: 13 },
+  mobile: { font: 14, charW: 9.2, rowH: 32, segH: 24, hexFont: 14, lineH: 28, codeFont: 13 }, // taller lines, easier to tap
 };
+const CODE_TOP = 34; // clears the view toggle
+const CODE_BOTTOM = 12;
+const CODE_ROW_PX = 32; // what a code row spends outside its text in pixels: the line number's padding and the row's own
+const CODE_ROW_CHARS = 6; // and in characters, besides the line number: the fold column and the indent of a value's rows
+const CODE_MIN_CHARS = 16;
+const DATA_ROW_CHARS = 16; // what a row with a shortened value spends besides the value's two ends: a push opcode's name and the … button
+const DATA_ENDS_MIN = 4;
+const DATA_ENDS_MAX = 16;
+const CARD_GAP = 4;
+const NOT_COPIED = '.line-number, .fold-column, .comment, .hint-slot, .step-line, .expand[aria-expanded="true"]';
 const HEX_TOP = 28;
 const HEX_MIN_BYTES = 4;
 const HEX_EMPTY_PAD = 16;
@@ -108,14 +108,11 @@ const CHIP_FONT = 12;
 const FOLD_MIN = 6; // fold runs of this many not-executed ops (inscription envelopes)
 const TOOLTIP_HEX_MAX = 600;
 const TOOLTIP_HEX_ENDS = 32;
-const TOOLTIP_GAP = 28;
 const TOOLTIP_MARGIN = 12;
 const TOOLTIP_EDGE = 8;
-const TOOLTIP_ROOM = 560;
 const SWIPE_MIN = 40;
 const SWIPE_RATIO = 2;
 const VIEW_STORAGE_KEY = 'script-debugger-view';
-const MARKER_MIN_X = PAD + BOX_PAD + 4 * INDENT;
 // icon next to a stack item whose value was recognised
 const LABEL_ICONS = new Map([
   [pushLabels.signature, 'signature'],
@@ -127,7 +124,6 @@ const LABEL_ICONS = new Map([
 ]);
 const COPY_OPS = new Set(['OP_DUP', 'OP_2DUP', 'OP_3DUP', 'OP_OVER', 'OP_2OVER', 'OP_PICK', 'OP_TUCK', 'OP_IFDUP']);
 const MOVE_OPS = new Set(['OP_SWAP', 'OP_ROT', 'OP_2SWAP', 'OP_2ROT', 'OP_ROLL']);
-const BRANCH_OPS = new Set([OP_IF, OP_NOTIF, OP_ELSE]);
 
 @Component({
   selector: 'app-script-debugger',
@@ -145,6 +141,7 @@ export class ScriptDebuggerComponent implements OnChanges, AfterViewInit, AfterV
   @ViewChild('scriptPane') scriptPane: ElementRef<HTMLDivElement>;
   @ViewChild('stackScroll') stackScroll: ElementRef<HTMLDivElement>;
   @ViewChild('tooltipEl') tooltipEl: ElementRef<HTMLDivElement>;
+  @ViewChild('cardEl') cardEl: ElementRef<HTMLDivElement>;
   @HostBinding('attr.tabindex') tabindex = 0; // focusable, for the arrow keys
   @HostBinding('attr.role') role = 'group';
   private ariaLabels = {
@@ -156,15 +153,30 @@ export class ScriptDebuggerComponent implements OnChanges, AfterViewInit, AfterV
   }
   @HostBinding('class.animate') animate = false; // only a single step forward animates; jumps and going back snap
 
-  blockH = SIZES.desktop.blockH;
-  hexW = SIZES.desktop.hexW;
   blockFont = SIZES.desktop.font;
   rowH = SIZES.desktop.rowH;
   segH = SIZES.desktop.segH;
   hexFont = SIZES.desktop.hexFont;
+  lineH = SIZES.desktop.lineH;
+  codeFont = SIZES.desktop.codeFont;
   readonly hexGap = HEX_GAP;
-  view: 'blocks' | 'hex' = 'blocks';
+  readonly codeTop = CODE_TOP;
+  readonly codeBottom = CODE_BOTTOM;
+  view: 'code' | 'hex' = 'code';
   tooltipHidden = false;
+  lines: CodeLine[] = [];
+  visibleLines: CodeLine[] = [];
+  windowTop = 0;
+  gutterChars = 1;
+  card: Card | null = null;
+  private lineByOp = new Map<number, number>();
+  private lineByStep = new Map<number, number>();
+  private charsPerRow = CODE_MIN_CHARS;
+  private foldRuns = new Map<number, number>(); // first op of each run of FOLD_MIN or more not-executed ops → its length
+  private foldStarts = new Map<number, number>(); // every other op of such a run → the run's first op
+  private notExecutedLabel = $localize`:@@script-debugger.not-executed:not executed`;
+  private expandedFolds = new Set<number>();
+  private expandedData = new Set<number>();
   private charW = SIZES.desktop.charW;
   private cellW = 0;
   private bytesPerRow = 16;
@@ -179,11 +191,9 @@ export class ScriptDebuggerComponent implements OnChanges, AfterViewInit, AfterV
   blocks: Block[] = [];
   boxes: Box[] = [];
   chips: Chip[] = [];
-  guides: { x: number, y1: number, y2: number }[] = []; // indent guides from each IF down to its ENDIF
   // only what's near the visible part of the script pane is drawn, so huge scripts (BitVM, thousands of ops) stay fast
   visibleBlocks: Block[] = [];
   visibleBoxes: Box[] = [];
-  visibleGuides: { x: number, y1: number, y2: number }[] = [];
   private windowFrame = 0;
   private lastStepAt = 0;
   private destroyed = false; // a pending timeout or frame must not update a closed debugger
@@ -192,8 +202,6 @@ export class ScriptDebuggerComponent implements OnChanges, AfterViewInit, AfterV
   blockByOp = new Map<number, Block>();
   svgWidth = 0;
   svgHeight = 0;
-  private contentWidth = 0;
-  private maxMarkerX = 0;
   private paneWidth = 0;
   private resizeObserver: ResizeObserver | undefined;
   index = 0;
@@ -211,7 +219,6 @@ export class ScriptDebuggerComponent implements OnChanges, AfterViewInit, AfterV
   altAnims: ItemAnim[] = [];
   mainGhosts: string[] = []; // items the last op removed, fading out
   leaving = false; // the next op removes the items it reads without adding anything (DROP, VERIFY, …)
-  dimStagger = new Map<number, number>(); // op index → order, for blocks dimming after IF / NOTIF / ELSE
   private notExecutedOps = new Set<number>();
   labelByValue = new Map<string, string>(); // recognised pushes, so copies and computed values (DUP, HASH160) get them too
   readonly labelIcons = LABEL_ICONS;
@@ -323,13 +330,24 @@ export class ScriptDebuggerComponent implements OnChanges, AfterViewInit, AfterV
 
   private onResize = (): void => {
     const pane = this.scriptPane?.nativeElement;
-    const anchor = this.anchor;
-    if (!pane || !anchor || this.destroyed || pane.clientWidth === this.paneWidth) {
+    if (!pane || this.destroyed || pane.clientWidth === this.paneWidth) {
       return;
     }
+    if (this.view === 'code') {
+      this.paneWidth = pane.clientWidth;
+      if (this.measureCode()) {
+        this.rebuild();
+      }
+      this.updateWindow();
+      this.cd.detectChanges();
+      return;
+    }
+    const anchor = this.anchor;
+    if (!anchor) {
+      return;
+    }
+    this.paneWidth = pane.clientWidth;
     this.rewrapHex();
-    this.fitCanvas(pane);
-    pane.scrollTo({ left: this.scrollLeftFor(pane, anchor.x) });
     this.cd.detectChanges();
     this.positionTooltip();
   };
@@ -340,7 +358,9 @@ export class ScriptDebuggerComponent implements OnChanges, AfterViewInit, AfterV
     } else if (event.target === this.scriptPane?.nativeElement && !this.windowFrame) {
       this.windowFrame = requestAnimationFrame(() => {
         this.windowFrame = 0;
-        if (this.updateWindow()) {
+        const hadCard = !!this.card;
+        this.card = null;
+        if (this.updateWindow() || hadCard) {
           this.cd.detectChanges();
         }
       });
@@ -361,12 +381,12 @@ export class ScriptDebuggerComponent implements OnChanges, AfterViewInit, AfterV
 
   ngOnChanges(changes: SimpleChanges): void {
     const size = this.isMobile ? SIZES.mobile : SIZES.desktop;
-    ({ blockH: this.blockH, hexW: this.hexW, font: this.blockFont, charW: this.charW, rowH: this.rowH, segH: this.segH, hexFont: this.hexFont } = size);
+    ({ font: this.blockFont, charW: this.charW, rowH: this.rowH, segH: this.segH, hexFont: this.hexFont, lineH: this.lineH, codeFont: this.codeFont } = size);
     if (!changes.tx && !changes.vinIndex) {
       // only isMobile changed: lay out again at the new size, staying on the same step
       if (this.program) {
-        this.measureHex();
-        this.relayout();
+        this.measure();
+        this.rebuild();
         setTimeout(() => this.scrollToCurrent());
       }
       return;
@@ -394,7 +414,7 @@ export class ScriptDebuggerComponent implements OnChanges, AfterViewInit, AfterV
       this.steps = [];
       this.blocks = [];
       this.boxes = [];
-      this.guides = [];
+      this.lines = [];
       this.updateWindow();
       return;
     }
@@ -407,10 +427,13 @@ export class ScriptDebuggerComponent implements OnChanges, AfterViewInit, AfterV
         this.labelByValue.set(step.pushes[0], pushLabels.hash);
       }
     }
-    this.measureHex();
-    this.layout(allSteps);
-    this.steps = allSteps.filter(step => step.opIndex === null || this.blockByOp.get(step.opIndex)?.ops[0] === step.opIndex);
-    this.assignChipSteps();
+    this.notExecutedOps = new Set(allSteps.filter(step => step.notExecuted).map(step => step.opIndex));
+    this.findFoldRuns();
+    this.expandedFolds.clear();
+    this.expandedData.clear();
+    this.steps = [];
+    this.measure();
+    this.rebuild();
     this.index = 0;
     this.tooltipHidden = false;
     this.drawWholeStack = false;
@@ -423,7 +446,26 @@ export class ScriptDebuggerComponent implements OnChanges, AfterViewInit, AfterV
   }
 
   get currentCategory(): OpCategory | null {
-    return this.currentBlock?.category ?? null;
+    const opIndex = this.step?.opIndex;
+    if (typeof opIndex !== 'number') {
+      return null;
+    }
+    const code = this.program.ops[opIndex].code;
+    return code === null ? 'push' : OPCODES[code].category;
+  }
+
+  get currentLine(): number {
+    const opIndex = this.step?.opIndex;
+    return (typeof opIndex === 'number' ? this.lineByOp.get(opIndex) : this.lineByStep.get(this.index)) ?? -1;
+  }
+
+  // what the current code line says after its code: what is specific to this step, else what the opcode does
+  get hint(): string | null {
+    const tooltip = this.isMobile ? null : this.tooltip;
+    if (!tooltip) {
+      return null;
+    }
+    return tooltip.error || tooltip.note || (tooltip.notExecuted ? this.notExecutedLabel : tooltip.text || tooltip.title);
   }
 
   get currentBlock(): Block | undefined {
@@ -435,16 +477,10 @@ export class ScriptDebuggerComponent implements OnChanges, AfterViewInit, AfterV
     return this.chips.find(chip => chip.step === this.index);
   }
 
-  // what the ▶ marker and the tooltip point at: the current block or chip
+  // what the hex view's tooltip points at: the current block or chip
   get anchor(): { x: number, y: number, h: number } | undefined {
-    const hex = this.view === 'hex';
-    const blockH = hex ? this.segH : this.blockH;
-    const target = this.currentBlock ?? this.currentChip;
-    if (target) {
-      return { x: hex ? PAD + BOX_PAD : target.x, y: target.y, h: this.currentBlock ? blockH : CHIP_H };
-    }
-    const first = this.blocks[0];
-    return first && { x: hex ? PAD + BOX_PAD : first.x, y: first.y, h: blockH };
+    const target = this.currentBlock ?? this.currentChip ?? this.blocks[0];
+    return target && { x: PAD + BOX_PAD, y: target.y, h: target === this.currentChip ? CHIP_H : this.segH };
   }
 
   get hexMarker(): { x: number, y: number } | undefined {
@@ -456,28 +492,131 @@ export class ScriptDebuggerComponent implements OnChanges, AfterViewInit, AfterV
     return chip && { x: chip.x + HEX_MARKER_INSET, y: chip.y };
   }
 
-  // The data of the current op (hex) as the tooltip shows it: cut at TOOLTIP_HEX_MAX in blocks view. In hex view the
-  // bytes are already on screen, so only data elided there is shown, as its first and last TOOLTIP_HEX_ENDS characters
-  tooltipHex(hex: string): string | undefined {
-    if (this.view !== 'hex') {
-      return hex.length > TOOLTIP_HEX_MAX ? hex.slice(0, TOOLTIP_HEX_MAX) + '…' : hex;
-    }
-    const elided = this.currentBlock?.segments?.some(segment => segment.kind === 'elided');
-    return elided ? `${hex.slice(0, TOOLTIP_HEX_ENDS)}…${hex.slice(-TOOLTIP_HEX_ENDS)}` : undefined;
+  // The data of the current op as its tooltip shows it. The bytes are already on screen, so only data shortened
+  // there is shown, as its first and last TOOLTIP_HEX_ENDS characters
+  get tooltipHex(): string | undefined {
+    const hex = this.tooltip?.hex;
+    const line = this.lines[this.currentLine];
+    const shortened = this.view === 'hex'
+      ? this.currentBlock?.segments.some(segment => segment.kind === 'elided')
+      : line?.expandable && !line.expanded;
+    return hex && shortened ? `${hex.slice(0, TOOLTIP_HEX_ENDS)}…${hex.slice(-TOOLTIP_HEX_ENDS)}` : undefined;
   }
 
   toggleView(): void {
-    this.view = this.view === 'hex' ? 'blocks' : 'hex';
+    this.view = this.view === 'hex' ? 'code' : 'hex';
     this.storageService.setValue(VIEW_STORAGE_KEY, this.view);
     this.animate = false;
-    this.measureHex();
-    this.relayout();
+    this.card = null;
+    this.measure();
+    this.rebuild();
     setTimeout(() => this.scrollToCurrent());
   }
 
-  private relayout(): void {
+  // Lays the script out again for the current view and folds. The current step stays current, or the fold that now hides it
+  private rebuild(): void {
+    const current = this.step;
+    this.steps = this.allSteps.filter(step => step.opIndex === null || !this.isHidden(step.opIndex));
     this.layout(this.allSteps);
     this.assignChipSteps();
+    if (current) {
+      const shown = current.opIndex !== null && this.isHidden(current.opIndex) ? this.foldStarts.get(current.opIndex) : current.opIndex;
+      const index = current.opIndex === null ? this.steps.indexOf(current) : this.steps.findIndex(step => step.opIndex === shown);
+      this.index = Math.max(0, index);
+    }
+  }
+
+  private findFoldRuns(): void {
+    const ops = this.program.ops;
+    this.foldRuns.clear();
+    this.foldStarts.clear();
+    let i = 0;
+    while (i < ops.length) {
+      let run = 1;
+      while (this.notExecutedOps.has(i) && this.notExecutedOps.has(i + run) && ops[i + run].section === ops[i].section) {
+        run++;
+      }
+      if (run >= FOLD_MIN) {
+        this.foldRuns.set(i, run);
+        for (let k = 1; k < run; k++) {
+          this.foldStarts.set(i + k, i);
+        }
+      }
+      i += run;
+    }
+  }
+
+  private isHidden(opIndex: number): boolean {
+    const start = this.foldStarts.get(opIndex);
+    return start !== undefined && !this.expandedFolds.has(start);
+  }
+
+  toggleFold(opIndex: number): void {
+    if (!this.expandedFolds.delete(opIndex)) {
+      this.expandedFolds.add(opIndex);
+    }
+    this.animate = false;
+    this.rebuild();
+    this.updateStack(null);
+  }
+
+  toggleData(opIndex: number): void {
+    if (!this.expandedData.delete(opIndex)) {
+      this.expandedData.add(opIndex);
+    }
+    this.card = null;
+    this.rebuild();
+  }
+
+  // Copies a selection spanning several code lines (event) as one "NAME data" line per op: the rows of an
+  // expanded value are joined back into the value instead of being copied as separate lines
+  onCopy(event: ClipboardEvent): void {
+    const selection = window.getSelection();
+    if (!selection?.rangeCount || !event.clipboardData) {
+      return;
+    }
+    const lines = Array.from(selection.getRangeAt(0).cloneContents().querySelectorAll('.line'));
+    if (lines.length < 2) {
+      return;
+    }
+    let text = '';
+    let previous: 'data' | 'expanded' | 'other' = 'other';
+    for (const line of lines) {
+      const isData = line.classList.contains('line-data');
+      const kind = isData ? 'data' : line.querySelector('.expand[aria-expanded="true"]') ? 'expanded' : 'other';
+      for (const skipped of Array.from(line.querySelectorAll(NOT_COPIED))) {
+        skipped.remove();
+      }
+      const content = line.textContent.replace(/\s+/g, ' ').trim();
+      if (content) {
+        const joins = isData && previous !== 'other' && text !== '';
+        text += (joins ? (previous === 'data' || text.endsWith('\n') ? '' : ' ') : text && !text.endsWith('\n') ? '\n' : '') + content;
+      } else if (text && !text.endsWith('\n')) {
+        text += '\n';
+      }
+      previous = kind;
+    }
+    event.clipboardData.setData('text/plain', text.trimEnd());
+    event.preventDefault();
+  }
+
+  private measure(): boolean {
+    return this.view === 'hex' ? this.measureHex() : this.measureCode();
+  }
+
+  // In code view, how many hex characters of an expanded value fit in a row of the script pane. Returns true when that changed
+  private measureCode(): boolean {
+    const pane = this.scriptPane?.nativeElement;
+    this.gutterChars = String(this.program?.ops.length ?? 0).length;
+    if (!pane) {
+      return false;
+    }
+    const charW = this.textWidth('0', this.codeFont, true) || this.codeFont * MONO_CHAR_RATIO;
+    const chars = Math.floor((pane.clientWidth - CODE_ROW_PX) / charW) - this.gutterChars - CODE_ROW_CHARS;
+    const charsPerRow = Math.max(CODE_MIN_CHARS, chars - chars % 2);
+    const changed = charsPerRow !== this.charsPerRow;
+    this.charsPerRow = charsPerRow;
+    return changed;
   }
 
   private toggleTooltip(): void {
@@ -488,7 +627,7 @@ export class ScriptDebuggerComponent implements OnChanges, AfterViewInit, AfterV
 
   private rewrapHex(): void {
     if (this.measureHex()) {
-      this.relayout();
+      this.rebuild();
       this.cd.detectChanges();
     }
   }
@@ -555,16 +694,52 @@ export class ScriptDebuggerComponent implements OnChanges, AfterViewInit, AfterV
       this.toggleTooltip();
       return;
     }
-    const i = this.steps.findIndex(step => step.opIndex === block.ops[0]);
+    this.goToOp(block.ops[0]);
+  }
+
+  goToOp(opIndex: number): void {
+    this.goTo(this.stepOfOp(opIndex));
+  }
+
+  private stepOfOp(opIndex: number): number {
+    const i = this.steps.findIndex(step => step.opIndex === opIndex);
     // with OP_SUCCESS no tapscript op runs, so any of them jumps to the one that makes the script succeed
-    this.goTo(i === -1 && this.steps[this.steps.length - 1]?.opSuccess ? this.steps.length - 1 : i);
+    return i === -1 && this.steps[this.steps.length - 1]?.opSuccess ? this.steps.length - 1 : i;
+  }
+
+  // Opens the hover card of a code line under the hovered element (event.currentTarget)
+  showCard(line: CodeLine, event: MouseEvent): void {
+    const pane = this.scriptPane?.nativeElement;
+    const index = line.kind === 'op' ? this.steps.findIndex(step => step.opIndex === line.opIndex) : line.step ?? -1;
+    if (!pane || this.isMobile) {
+      return;
+    }
+    const tooltip = index === -1 ? this.opTooltip(this.program.ops[line.opIndex]) : this.stepTooltip(index);
+    const target = (event.currentTarget as HTMLElement).getBoundingClientRect();
+    const box = pane.getBoundingClientRect();
+    this.card = {
+      tooltip,
+      hex: line.expandable && !line.expanded && tooltip.hex ? this.cutHex(tooltip.hex) : undefined,
+      left: target.left - box.left + pane.scrollLeft,
+      top: target.top - box.top + pane.scrollTop,
+      bottom: target.bottom - box.top + pane.scrollTop,
+    };
+  }
+
+  hideCard(): void {
+    this.card = null;
+  }
+
+  private cutHex(hex: string): string {
+    return hex.length > TOOLTIP_HEX_MAX ? hex.slice(0, TOOLTIP_HEX_MAX) + '…' : hex;
   }
 
   get tooltip(): Tooltip | null {
-    const step = this.step;
-    if (!step) {
-      return null;
-    }
+    return this.step ? this.stepTooltip(this.index) : null;
+  }
+
+  private stepTooltip(index: number): Tooltip {
+    const step = this.steps[index];
     if (step.opIndex === null) {
       if (step.result) {
         return step.result === 'valid'
@@ -572,19 +747,32 @@ export class ScriptDebuggerComponent implements OnChanges, AfterViewInit, AfterV
             text: $localize`:@@script-debugger.valid-text:The script ended with a true item on the stack, so the input can be spent` }
           : { title: this.endLabels.invalid, error: step.error };
       }
-      const toRedeem = this.program.emptyRedeem || this.program.ops[this.nextOpIndex()]?.section === 'redeemscript';
+      const toRedeem = this.program.emptyRedeem || this.program.ops[this.nextOpIndex(index)]?.section === 'redeemscript';
       return toRedeem
         ? { title: this.handoverLabels.p2sh,
           text: $localize`:@@script-debugger.handover-text:The redeem script matches the hash. The stack goes back to how ScriptSig left it, without the redeem script, and the redeem script runs on it` }
         : { title: this.handoverLabels.witness,
           text: $localize`:@@script-debugger.witness-handover-text:The witness program matches. The stack is cleared and the witness items take over` };
     }
-    const block = this.blockByOp.get(step.opIndex);
-    if (block.ops.length > 1) {
-      return { title: $localize`:@@script-debugger.folded:${block.ops.length}:count: opcodes`, notExecuted: true,
+    const folded = this.expandedFolds.has(step.opIndex) ? undefined : this.foldRuns.get(step.opIndex);
+    if (folded) {
+      return { title: $localize`:@@script-debugger.folded:${folded}:count: opcodes`, notExecuted: true,
         text: $localize`:@@script-debugger.folded-text:Inside a false IF branch, so the interpreter reads each opcode but doesn't execute it` };
     }
-    const op = this.program.ops[step.opIndex];
+    const tooltip = this.opTooltip(this.program.ops[step.opIndex]);
+    if (step.sigAssumed) {
+      tooltip.note = $localize`:@@script-debugger.sig-not-verified:Not verified: any non-empty signature passes.`;
+    }
+    tooltip.notExecuted = step.notExecuted;
+    tooltip.error = step.error;
+    if (step.opSuccess) {
+      tooltip.valid = true;
+      tooltip.text = $localize`:@@script-debugger.op-success:OP_SUCCESS: in tapscript this opcode makes the whole script succeed`;
+    }
+    return tooltip;
+  }
+
+  private opTooltip(op: ScriptOp): Tooltip {
     let tooltip: Tooltip;
     if (op.code === null && !op.data) {
       tooltip = { title: $localize`:@@script-debugger.empty-item:Empty item`,
@@ -593,15 +781,6 @@ export class ScriptDebuggerComponent implements OnChanges, AfterViewInit, AfterV
       tooltip = { title: $localize`:@@script-debugger.witness-item:Witness item`, label: op.label, hex: op.data };
     } else {
       tooltip = { title: OPCODES[op.code].name, label: op.label, text: OPCODES[op.code].description, hex: op.data || undefined };
-      if (step.sigAssumed) {
-        tooltip.note = $localize`:@@script-debugger.sig-not-verified:Not verified: any non-empty signature passes.`;
-      }
-    }
-    tooltip.notExecuted = step.notExecuted;
-    tooltip.error = step.error;
-    if (step.opSuccess) {
-      tooltip.valid = true;
-      tooltip.text = $localize`:@@script-debugger.op-success:OP_SUCCESS: in tapscript this opcode makes the whole script succeed`;
     }
     return tooltip;
   }
@@ -614,7 +793,7 @@ export class ScriptDebuggerComponent implements OnChanges, AfterViewInit, AfterV
     this.mainAnims = [];
     this.altAnims = [];
     this.mainGhosts = [];
-    this.dimStagger = new Map();
+    this.card = null;
     if (!step) {
       return;
     }
@@ -676,12 +855,6 @@ export class ScriptDebuggerComponent implements OnChanges, AfterViewInit, AfterV
       this.mainGhosts = before.slice(0, Math.max(0, removed));
     }
 
-    if (typeof op?.code === 'number' && BRANCH_OPS.has(op.code)) {
-      let rank = 0;
-      for (let i = executed.opIndex + 1; this.notExecutedOps.has(i); i++) {
-        this.dimStagger.set(i, rank++);
-      }
-    }
   }
 
   // how many stack items are scrolled out of view below or not drawn at all, for "+N more" (the edge fades are pure CSS)
@@ -717,8 +890,8 @@ export class ScriptDebuggerComponent implements OnChanges, AfterViewInit, AfterV
     this.expanded = this.expanded === key ? null : key;
   }
 
-  private nextOpIndex(): number {
-    for (let i = this.index + 1; i < this.steps.length; i++) {
+  private nextOpIndex(index: number): number {
+    for (let i = index + 1; i < this.steps.length; i++) {
       if (this.steps[i].opIndex !== null) {
         return this.steps[i].opIndex;
       }
@@ -726,30 +899,88 @@ export class ScriptDebuggerComponent implements OnChanges, AfterViewInit, AfterV
     return -1;
   }
 
-  // match the chips to their steps: handovers in order, then the final step
+  // match the chips and the handover and result lines to their steps: handovers in order, then the final step
   private assignChipSteps(): void {
     const handovers = this.steps.map((step, i) => step.opIndex === null && !step.result ? i : -1).filter(i => i >= 0);
     let h = 0;
     for (const chip of this.chips) {
       chip.step = chip.kind === 'handover' ? handovers[h++] : this.steps.length - 1;
     }
+    h = 0;
+    this.lineByStep.clear();
+    this.lines.forEach((line, n) => {
+      if (line.kind === 'handover' || line.kind === 'result') {
+        line.step = line.kind === 'handover' ? handovers[h++] : this.steps.length - 1;
+        this.lineByStep.set(line.step, n);
+      }
+    });
   }
 
   private layout(steps: Step[]): void {
-    const ops = this.program.ops;
-    const notExecuted = new Set(steps.filter(step => step.notExecuted).map(step => step.opIndex));
-    this.notExecutedOps = notExecuted;
     this.blocks = [];
     this.boxes = [];
     this.chips = [];
-    this.guides = [];
+    this.lines = [];
     this.blockByOp.clear();
-    let handovers = steps.filter(step => step.opIndex === null && !step.result).length;
-    const hex = this.view === 'hex';
+    this.lineByOp.clear();
+    if (this.view === 'hex') {
+      this.layoutHex(steps);
+    } else {
+      this.layoutCode(steps);
+    }
+    this.updateWindow();
+  }
 
-    let y = PAD + (hex ? HEX_TOP : 0);
+  private layoutCode(steps: Step[]): void {
+    const ops = this.program.ops;
+    const lines = this.lines;
+    let handovers = steps.filter(step => step.opIndex === null && !step.result).length;
+    let i = 0;
+    while (i < ops.length) {
+      const section = ops[i].section;
+      if (handovers && isHandover(ops[i - 1]?.section, section)) {
+        lines.push({ kind: 'handover', text: section === 'redeemscript' ? this.handoverLabels.p2sh : this.handoverLabels.witness, indent: 0 });
+        handovers--;
+      }
+      lines.push({ kind: 'section', text: this.sectionLabels[section], indent: 0 });
+      const laid = layoutCodeSection(ops, i, {
+        groupAt: at => this.blockOps(at),
+        isFoldStart: at => this.foldRuns.has(at) && this.expandedFolds.has(at),
+        notExecuted: this.notExecutedOps,
+        expandedData: this.expandedData,
+        charsPerRow: this.charsPerRow,
+        dataEnds: Math.max(DATA_ENDS_MIN, Math.min(Math.floor((this.charsPerRow - DATA_ROW_CHARS) / 2), DATA_ENDS_MAX)),
+        maxIndent: MAX_INDENT_LEVELS,
+        emptyLabel: HEX_EMPTY_LABEL,
+        foldLabel: count => $localize`:@@script-debugger.folded-line:${count}:count: ops not executed`,
+        innerLabel: op => op.inner && this.sectionLabels[op.inner],
+      });
+      for (const line of laid.lines) {
+        if (line.kind !== 'data') {
+          this.lineByOp.set(line.opIndex, lines.length);
+        }
+        lines.push(line);
+      }
+      i = laid.next;
+    }
+    // an empty redeem script has no ops, but its handover still happens
+    if (this.program.emptyRedeem && handovers) {
+      lines.push({ kind: 'handover', text: this.handoverLabels.p2sh, indent: 0 });
+      lines.push({ kind: 'section', text: $localize`:@@script-debugger.section.redeemscript-empty:Redeem script (empty)`, indent: 0 });
+    }
+    const last = steps[steps.length - 1];
+    if (last?.opIndex === null && last.result) {
+      const valid = last.result === 'valid';
+      lines.push({ kind: 'result', text: valid ? this.endLabels.valid : this.endLabels.invalid, indent: 0, valid });
+    }
+  }
+
+  private layoutHex(steps: Step[]): void {
+    const ops = this.program.ops;
+    let handovers = steps.filter(step => step.opIndex === null && !step.result).length;
+
+    let y = PAD + HEX_TOP;
     let maxRight = 0;
-    let maxIndent = 0;
     let i = 0;
     while (i < ops.length) {
       const section = ops[i].section;
@@ -761,10 +992,9 @@ export class ScriptDebuggerComponent implements OnChanges, AfterViewInit, AfterV
       const box: Box = { x: PAD, y, width: 0, height: 0, label: this.sectionLabels[section] };
       this.boxes.push(box);
       y += BOX_PAD;
-      const laid = hex ? this.placeHexSection(i, y) : this.layoutBlocksSection(i, y);
+      const laid = this.placeHexSection(i, y);
       i = laid.next;
-      maxIndent = Math.max(maxIndent, laid.indent);
-      y = laid.y + BOX_PAD;
+      y = laid.bottom + BOX_PAD;
       box.width = laid.right + BOX_PAD - box.x;
       box.height = y - box.y;
       maxRight = Math.max(maxRight, box.x + box.width);
@@ -788,77 +1018,17 @@ export class ScriptDebuggerComponent implements OnChanges, AfterViewInit, AfterV
     for (const chip of this.chips) {
       maxRight = Math.max(maxRight, chip.x + chip.width);
     }
-    this.contentWidth = maxRight + PAD;
-    this.maxMarkerX = PAD + BOX_PAD + maxIndent;
-    this.svgWidth = this.contentWidth;
+    this.svgWidth = maxRight + PAD;
     this.svgHeight = y - BOX_GAP + PAD;
-    this.updateWindow();
   }
 
+  // the ops drawn as one at op i: a folded run of not-executed ops, else just that op
   private blockOps(i: number): number[] {
-    const ops = this.program.ops;
-    let run = 1;
-    while (this.notExecutedOps.has(i) && this.notExecutedOps.has(i + run) && ops[i + run].section === ops[i].section) {
-      run++;
-    }
-    return run >= FOLD_MIN ? Array.from({ length: run }, (_, k) => i + k) : [i];
+    const run = this.expandedFolds.has(i) ? undefined : this.foldRuns.get(i);
+    return run ? Array.from({ length: run }, (_, k) => i + k) : [i];
   }
 
-  private layoutBlocksSection(start: number, top: number): SectionLayout {
-    const ops = this.program.ops;
-    const section = ops[start].section;
-    let i = start;
-    let y = top;
-    let boxRight = 0;
-    let maxIndent = 0;
-    let depth = 0;
-    const openIfs: Block[] = [];
-    while (i < ops.length && ops[i].section === section) {
-      const op = ops[i];
-      const indices = this.blockOps(i);
-      const folded = indices.length > 1;
-      const block = this.makeBlock(op, indices, folded, this.notExecutedOps.has(i), y);
-      // IF / NOTIF / ELSE / ENDIF sit at the outer level, the ops between them one level in.
-      // A fold is a whole dead branch, so its nested IFs and ENDIFs balance out inside it
-      const code = folded ? null : op.code;
-      let level = depth;
-      if (code === OP_ELSE) {
-        level = Math.max(0, depth - 1);
-      } else if (code === OP_ENDIF) {
-        depth = Math.max(0, depth - 1);
-        level = depth;
-      }
-      const indent = Math.min(level, MAX_INDENT_LEVELS) * INDENT;
-      block.x += indent;
-      maxIndent = Math.max(maxIndent, indent);
-      if (code === OP_IF || code === OP_NOTIF) {
-        depth++;
-        openIfs.push(block);
-      } else if (code === OP_ENDIF && openIfs.length) {
-        const ifBlock = openIfs.pop();
-        if (level < MAX_INDENT_LEVELS) {
-          this.guides.push({ x: ifBlock.x + 8, y1: ifBlock.y + this.blockH, y2: block.y });
-        }
-      }
-      if (op.inner) {
-        y += INNER_LABEL_GAP + INNER_PAD;
-        block.x += INNER_PAD;
-        block.y = y;
-        this.boxes.push({ x: block.x - INNER_PAD, y: y - INNER_PAD, width: block.width + 2 * INNER_PAD, height: this.blockH + 2 * INNER_PAD,
-          label: this.sectionLabels[op.inner], inner: true });
-        y += INNER_PAD + INNER_GAP;
-      }
-      this.blocks.push(block);
-      indices.forEach(index => this.blockByOp.set(index, block));
-      // the "not executed" label to the right of a block stays inside the section box
-      boxRight = Math.max(boxRight, block.x + block.width + (op.inner ? INNER_PAD : 0));
-      y += this.blockH;
-      i += indices.length;
-    }
-    return { next: i, y, right: boxRight, indent: maxIndent };
-  }
-
-  private placeHexSection(start: number, top: number): SectionLayout {
+  private placeHexSection(start: number, top: number): HexSection {
     const section = layoutHexSection(this.program.ops, start, top, i => this.blockOps(i), {
       left: PAD + BOX_PAD,
       bytesPerRow: this.bytesPerRow,
@@ -868,22 +1038,33 @@ export class ScriptDebuggerComponent implements OnChanges, AfterViewInit, AfterV
       emptyW: this.textWidth(HEX_EMPTY_LABEL, this.hexFont, true) + HEX_EMPTY_PAD,
     });
     for (const hexBlock of section.blocks) {
-      const block: Block = { ...hexBlock, hexW: 0, hex: '', name: '', notExecuted: this.notExecutedOps.has(hexBlock.ops[0]) };
+      const block: Block = { ...hexBlock, notExecuted: this.notExecutedOps.has(hexBlock.ops[0]) };
       this.blocks.push(block);
       block.ops.forEach(index => this.blockByOp.set(index, block));
     }
-    return { next: section.next, y: section.bottom, right: section.right, indent: 0 };
+    return section;
   }
 
   private addChip(y: number, label: string, kind: Chip['kind']): void {
     this.chips.push({ x: PAD + BOX_PAD, y, width: this.textWidth(label, CHIP_FONT) + 24, label, kind, step: -1 });
   }
 
-  // pick the blocks, boxes and guides within RENDER_MARGIN of the script pane's visible part; true when that changed
+  // pick the lines, or the blocks and boxes, within RENDER_MARGIN of the script pane's visible part; true when that changed
   private updateWindow(): boolean {
     const pane = this.scriptPane?.nativeElement;
     const top = (pane?.scrollTop ?? 0) - RENDER_MARGIN;
     const bottom = (pane?.scrollTop ?? 0) + (pane?.clientHeight || 400) + RENDER_MARGIN;
+    if (this.view === 'code') {
+      const first = Math.max(0, Math.floor((top - CODE_TOP) / this.lineH));
+      const end = Math.min(this.lines.length, Math.ceil((bottom - CODE_TOP) / this.lineH));
+      if (this.visibleLines[0] !== this.lines[first] || this.visibleLines.length !== end - first || !this.visibleLines.length) {
+        this.visibleLines = this.lines.slice(first, end);
+        this.windowTop = first * this.lineH;
+        this.cd.markForCheck();
+        return true;
+      }
+      return false;
+    }
     // blocks are laid out top to bottom, so binary search for the first one reaching into the window
     let lo = 0;
     let hi = this.blocks.length;
@@ -902,36 +1083,23 @@ export class ScriptDebuggerComponent implements OnChanges, AfterViewInit, AfterV
     if (this.visibleBlocks[0] !== this.blocks[lo] || this.visibleBlocks.length !== end - lo || !this.visibleBlocks.length) {
       this.visibleBlocks = this.blocks.slice(lo, end);
       this.visibleBoxes = this.boxes.filter(box => box.y <= bottom && box.y + box.height >= top);
-      this.visibleGuides = this.guides.filter(guide => guide.y1 <= bottom && guide.y2 >= top);
       this.cd.markForCheck();
       return true;
     }
     return false;
   }
 
-  private makeBlock(op: ScriptOp, ops: number[], folded: boolean, notExecuted: boolean, y: number): Block {
-    let hex = op.code === null ? '' : op.code.toString(16).padStart(2, '0');
-    let name: string;
-    if (folded) {
-      hex = '…';
-      name = $localize`:@@script-debugger.folded-block:${ops.length}:count: ops`;
-    } else if (op.code === null) {
-      name = op.label || (op.data ? $localize`:@@script-debugger.bytes:${op.data.length / 2}:count: bytes` : $localize`:@@script-debugger.empty:empty`);
-    } else {
-      name = op.name.replace(/^OP_/, '');
-    }
-    const category = op.code === null ? 'push' : OPCODES[op.code].category;
-    const hexW = op.code === null && !folded ? 0 : this.hexW;
-    return { ops, x: PAD + BOX_PAD, y, width: hexW + this.textWidth(name) + 20, hexW, hex, name, category, notExecuted, height: this.blockH };
-  }
-
   ngAfterViewChecked(): void {
     const pane = this.scriptPane?.nativeElement ?? null;
     if (pane !== this.measuredPane) {
       this.measuredPane = pane;
-      this.rewrapHex();
+      if (this.measure()) {
+        this.rebuild();
+        this.cd.detectChanges();
+      }
     }
     this.positionTooltip();
+    this.positionCard();
   }
 
   private positionTooltip(): void {
@@ -939,39 +1107,26 @@ export class ScriptDebuggerComponent implements OnChanges, AfterViewInit, AfterV
     const pane = this.scriptPane?.nativeElement;
     const anchor = this.anchor;
     if (tooltip && pane && anchor) {
-      if (this.view === 'hex') {
-        tooltip.style.setProperty('--room', `${pane.clientWidth - 2 * TOOLTIP_MARGIN}px`);
-        this.placeHexTooltip(tooltip, pane, anchor);
-      } else {
-        const left = this.placeTooltip(tooltip, pane, anchor);
-        const edge = this.scrollLeftFor(pane, anchor.x) + pane.clientWidth;
-        tooltip.style.setProperty('--room', `${edge - left - TOOLTIP_MARGIN}px`);
-        this.placeTooltip(tooltip, pane, anchor);
-      }
+      tooltip.style.setProperty('--room', `${pane.clientWidth - 2 * TOOLTIP_MARGIN}px`);
+      this.placeHexTooltip(tooltip, pane, anchor);
     }
   }
 
-  // centre the tooltip on its block (but never past the top or bottom of the content) once its new content is rendered, so it doesn't jump,
-  // and put it just right of the blocks and chips its height overlaps (covering a dashed box border is fine), not the widest part of the whole script
-  private placeTooltip(tooltip: HTMLElement, pane: HTMLElement, anchor: { x: number, y: number, h: number }): number {
-    const bottom = Math.max(this.svgHeight, pane.clientHeight) - 8;
-    const top = Math.max(8, Math.min(anchor.y + anchor.h / 2 - tooltip.offsetHeight / 2, bottom - tooltip.offsetHeight));
-    const end = top + tooltip.offsetHeight;
-    let right = anchor.x;
-    for (const block of this.visibleBlocks) {
-      if (block.y < end && block.y + block.height > top) {
-        right = Math.max(right, block.x + block.width);
-      }
+  // puts the hover card under the hovered element, or above it when there is no room below, and inside the pane's width
+  private positionCard(): void {
+    const el = this.cardEl?.nativeElement;
+    const pane = this.scriptPane?.nativeElement;
+    const card = this.card;
+    if (!el || !pane || !card) {
+      return;
     }
-    for (const chip of this.chips) {
-      if (chip.y < end && chip.y + CHIP_H > top) {
-        right = Math.max(right, chip.x + chip.width);
-      }
-    }
-    const left = right + TOOLTIP_GAP;
-    tooltip.style.top = `${top}px`;
-    tooltip.style.left = `${left}px`;
-    return left;
+    el.style.setProperty('--room', `${pane.clientWidth - 2 * TOOLTIP_MARGIN}px`);
+    const below = card.bottom + CARD_GAP;
+    const fitsBelow = below + el.offsetHeight <= pane.scrollTop + pane.clientHeight - TOOLTIP_EDGE;
+    const above = card.top - CARD_GAP - el.offsetHeight;
+    const maxLeft = pane.scrollLeft + pane.clientWidth - el.offsetWidth - TOOLTIP_MARGIN;
+    el.style.top = `${fitsBelow || above < pane.scrollTop ? below : above}px`;
+    el.style.left = `${Math.max(pane.scrollLeft + TOOLTIP_MARGIN, Math.min(card.left, maxLeft))}px`;
   }
 
   private placeHexTooltip(tooltip: HTMLElement, pane: HTMLElement, anchor: { x: number, y: number, h: number }): void {
@@ -989,42 +1144,29 @@ export class ScriptDebuggerComponent implements OnChanges, AfterViewInit, AfterV
     tooltip.style.left = `${left}px`;
   }
 
-  // horizontal scroll of the script pane (pane) for a ▶ marker at x in the script: 0 while the marker is left of a fixed place in
-  // the pane, then whatever keeps it there. That place is 4 indents in, or further right on desktop when a full-width tooltip still fits
-  private scrollLeftFor(pane: HTMLElement, x: number): number {
-    const markerAt = this.isMobile ? MARKER_MIN_X : Math.max(MARKER_MIN_X, pane.clientWidth - TOOLTIP_ROOM);
-    return Math.max(0, x - markerAt);
-  }
-
-  // widens the canvas just enough for the deepest marker's scroll position to be reachable in the script pane (pane),
-  // so the scroll range depends on the script's nesting and not on the tooltip
-  private fitCanvas(pane: HTMLElement): void {
-    this.paneWidth = pane.clientWidth;
-    const scroll = this.scrollLeftFor(pane, this.maxMarkerX);
-    const width = Math.max(this.contentWidth, scroll > 0 ? scroll + pane.clientWidth : 0);
-    if (width !== this.svgWidth) {
-      this.svgWidth = width;
-      this.cd.detectChanges();
-    }
-  }
-
   private scrollToCurrent(): void {
     if (this.stackScroll) {
       this.stackScroll.nativeElement.scrollTop = 0; // keep the top of the stack in view
     }
     const pane = this.scriptPane?.nativeElement;
     const anchor = this.anchor;
-    if (pane && anchor && !this.destroyed) {
-      this.fitCanvas(pane);
+    const line = this.currentLine;
+    const centre = this.view === 'code' ? (line === -1 ? null : CODE_TOP + (line + 0.5) * this.lineH) : anchor && anchor.y + anchor.h / 2;
+    if (pane && typeof centre === 'number' && !this.destroyed) {
+      this.paneWidth = pane.clientWidth;
       if (pane.scrollHeight > pane.clientHeight || pane.scrollWidth > pane.clientWidth) {
         pane.scrollTo({
-          top: Math.max(0, anchor.y + anchor.h / 2 - pane.clientHeight / 2),
-          left: this.scrollLeftFor(pane, anchor.x),
+          top: Math.max(0, centre - pane.clientHeight / 2),
+          left: 0,
           behavior: scrollBehavior(this.animate && !this.rapid),
         });
       }
     }
     this.updateScrollState();
+  }
+
+  trackByLine(_: number, line: CodeLine): CodeLine {
+    return line;
   }
 
   trackByIndex(index: number): number {
