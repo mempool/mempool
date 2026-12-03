@@ -699,7 +699,7 @@ class WebsocketHandler {
     if (memPool.isInSync()) {
       this.mempoolSequence++;
     }
-    this.snapshotCache.serialized = {};
+    this.snapshotCache = { serialized: {} };
 
     const replacedTransactions: { replaced: string, by: TransactionExtended }[] = [];
     for (const tx of newTransactions) {
@@ -1138,7 +1138,7 @@ class WebsocketHandler {
     if (memPool.isInSync()) {
       this.mempoolSequence++;
     }
-    this.snapshotCache.serialized = {};
+    this.snapshotCache = { serialized: {} };
 
     const replacedTransactions: { replaced: string, by: TransactionExtended }[] = [];
     for (const txid of Object.keys(rbfTransactions)) {
