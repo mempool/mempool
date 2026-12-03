@@ -13064,6 +13064,13 @@ export const faqData = [
     title: 'How can I share or verify Taproot scripts?',
   },
   {
+    type: 'endpoint',
+    category: 'advanced',
+    showConditions: bitcoinNetworks,
+    fragment: 'what-is-a-post-quantum-output',
+    title: 'What is a post-quantum output?',
+  },
+  {
     type: 'category',
     category: 'self-hosting',
     fragment: 'self-hosting',

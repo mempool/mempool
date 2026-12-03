@@ -159,6 +159,7 @@
                           <td style="text-align: left;">
                             <app-asm
                               [asm]="vin.scriptsig_asm"
+                              [markers]="vin.pqbUnlock ? pqbUnlockMarkers : null"
                               [annotations]="{ signatures: tx['_sigmap'], selectedSig: selectedSig?.txIndex === i && selectedSig?.vindex === vindex ? selectedSig.sig : null, p2sh: vin.prevout?.scriptpubkey_type === 'p2sh' && !vin.witness }"
                               (showSigInfo)="showSigInfo(i, vindex, $event)"
                               (hideSigInfo)="hideSigInfo()"
@@ -292,7 +293,7 @@
                         <tr>
                           <td i18n="transactions-list.previous-output-script">Previous output script</td>
                           <td style="text-align: left;">
-                            <app-asm [asm]="vin.prevout.scriptpubkey_asm"></app-asm>
+                            <app-asm [asm]="vin.prevout.scriptpubkey_asm" [markers]="vin.prevout.postQuantumScheme === 'pqb' ? pqbLockMarkers : null"></app-asm>
                           </td>
                         </tr>
                         <tr>
@@ -447,7 +448,7 @@
                       <tr>
                         <td i18n="transactions-list.scriptpubkey.asm|ScriptPubKey (ASM)">ScriptPubKey (ASM)</td>
                         <td style="text-align: left;">
-                          <app-asm [asm]="vout.scriptpubkey_asm" [crop]="showFullScriptPubkeyAsm[vindex] ? 0 : 1000"></app-asm>
+                          <app-asm [asm]="vout.scriptpubkey_asm" [crop]="showFullScriptPubkeyAsm[vindex] ? 0 : 1000" [markers]="vout.postQuantumScheme === 'pqb' ? pqbLockMarkers : null"></app-asm>
                           <div *ngIf="vout.scriptpubkey_asm.length > 1000" style="display: flex;">
                             <span *ngIf="!showFullScriptPubkeyAsm[vindex]">...</span>
                             <label class="btn btn-sm btn-primary mt-2" (click)="toggleShowFullScriptPubkeyAsm(vindex)" style="margin-left: auto;">

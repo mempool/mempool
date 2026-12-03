@@ -20,6 +20,8 @@ export class AddressLabelsComponent implements OnChanges {
   @Input() class: string = '';
 
   label?: string;
+  tooltip?: string;
+  faq?: string;
 
   constructor(
     stateService: StateService,
@@ -51,6 +53,8 @@ export class AddressLabelsComponent implements OnChanges {
       const script = this.address?.scripts.values().next().value;
       if (script.template?.label) {
         this.label = script.template.label;
+        this.tooltip = script.template.tooltip;
+        this.faq = script.template.faq;
       }
     }
   }
@@ -61,6 +65,8 @@ export class AddressLabelsComponent implements OnChanges {
       const script = address?.scripts.values().next().value;
       if (script.template?.label) {
         this.label = script.template.label;
+        this.tooltip = script.template.tooltip;
+        this.faq = script.template.faq;
       }
     }
   }
@@ -71,6 +77,8 @@ export class AddressLabelsComponent implements OnChanges {
       const script = address?.scripts.values().next().value;
       if (script.template?.label) {
         this.label = script.template.label;
+        this.tooltip = script.template.tooltip;
+        this.faq = script.template.faq;
       }
     }
   }

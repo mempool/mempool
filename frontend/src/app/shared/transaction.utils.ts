@@ -1,5 +1,5 @@
 import { TransactionFlags } from '@app/shared/filters.utils';
-import { getVarIntLength, parseMultisigScript, isPoint, parseTapscriptMultisig, parseTapscriptUnanimousMultisig, ScriptInfo } from '@app/shared/script.utils';
+import { getVarIntLength, parseMultisigScript, isPoint, parseTapscriptMultisig, parseTapscriptUnanimousMultisig, ScriptInfo, isPqbScript, pqbUnlockItems } from '@app/shared/script.utils';
 import { Transaction, Vin, Vout } from '@interfaces/electrs.interface';
 import { CpfpInfo, RbfInfo, TransactionStripped } from '@interfaces/node-api.interface';
 import { StateService } from '@app/services/state.service';
@@ -271,6 +271,11 @@ export function extractSchnorrSignatures(witnesses: string[]): SigInfo[] {
 }
 
 export function processInputSignatures(vin: Vin): SigInfo[] {
+  // before the switch: a PQB lock from a PSBT is typed multisig
+  if (isPqbScript(vin.prevout?.scriptpubkey)) {
+    // only item 60 is the owner's signature; the menu secrets at 53, 55 and 58 are DER-shaped too
+    return extractDERSignaturesWitness(pqbUnlockItems(vin.scriptsig_asm)?.[60].split(' ').slice(1));
+  }
   const addressType = vin.prevout?.scriptpubkey_type as AddressType;
   let signatures: SigInfo[] = [];
   switch(addressType) {

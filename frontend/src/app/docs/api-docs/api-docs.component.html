@@ -505,6 +505,17 @@
   </ul>
 </ng-template>
 
+<ng-template type="what-is-a-post-quantum-output">
+  <p>The post-quantum outputs mempool recognises today are bare scripts that lock bitcoin with one-time hash secrets, using only the consensus rules Bitcoin enforces today. Their transactions break relay policy rules (mempool tags them Non-Standard), so most nodes don't relay them; they go to a miner directly. mempool names the scheme on each of their inputs and outputs.</p>
+  <p><b>PQB</b> (Post-Quantum Bitcoin) is an open-source format published by Fireblocks Labs in December 2026. The output is a 4,696-byte bare script holding hashes of one-time secrets and the hash of the owner's ECDSA key. To spend it, the owner reveals 20 of the secrets, solves three hash puzzles that tie them to that exact transaction, and signs with the ECDSA key. Stealing it, even after the spending transaction is public, takes about 2<sup>128</sup> work classically or about 2<sup>64</sup> with a quantum computer (NIST security level 1). Because the ECDSA signature is also required, a flaw in the hash-based half would still leave the coins as safe as an ordinary output against anyone without a quantum computer.</p>
+  <ul>
+    <li>A lock is meant to be spent once. A second spending transaction, for example after a second payment to the same script or a fee bump, lowers its quantum security from about 2<sup>64</sup> to about 2<sup>45</sup>.</li>
+    <li>Its publishers describe it as unaudited research code, not intended to custody mainnet assets.</li>
+  </ul>
+  <p>Turn on Details on a PQB transaction to see the sections of its script and what each revealed item is. The whitepaper and code are at <a href="https://github.com/fireblocks-labs/pqb" target="_blank">github.com/fireblocks-labs/pqb</a>.</p>
+  <p><b>QSB</b> (Quantum-Safe Bitcoin) was published by StarkWare (Avihu Levy) in April 2026. It is purely hash-based: a spend reveals one-time secrets and carries no owner signature. It relies on two legacy-script quirks, FindAndDelete in <code>OP_CHECKMULTISIG</code> and the SIGHASH_SINGLE bug. The QSB paper rates forging at about 2<sup>118</sup> work classically and about 2<sup>59</sup> with a quantum computer; the variant used on mainnet is slightly weaker. Most QSB locks on mainnet are 9,923 bytes, and the first spend was in block 964,199 (August 2026). In October 2026 the QSB tool was fixed for a flaw in its earlier lock layout: one round's check result was never read, so that round enforced nothing. The paper and code are at <a href="https://github.com/avihu28/Quantum-Safe-Bitcoin-Transactions" target="_blank">github.com/avihu28/Quantum-Safe-Bitcoin-Transactions</a>.</p>
+</ng-template>
+
 <ng-template type="what-are-sigops">
   <p>A "sigop" is a way of accounting for the cost of "signature operations" in Bitcoin script, like <code>OP_CHECKSIG</code>, <code>OP_CHECKSIGVERIFY</code>, <code>OP_CHECKMULTISIG</code> and <code>OP_CHECKMULTISIGVERIFY</code></p>
   <p>These signature operations incur different costs depending on whether they are single or multi-sig operations, and on where they appear in a Bitcoin transaction.</p>

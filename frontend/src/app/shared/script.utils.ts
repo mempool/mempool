@@ -159,6 +159,8 @@ export type ScriptType = 'scriptpubkey'
 export interface ScriptTemplate {
   type: string;
   label: string;
+  tooltip?: string;
+  faq?: string;
 }
 
 export const ScriptTemplates: { [type: string]: (...args: any) => ScriptTemplate } = {
@@ -173,8 +175,8 @@ export const ScriptTemplates: { [type: string]: (...args: any) => ScriptTemplate
   ln_anchor_swept: () => ({ type: 'ln_anchor_swept', label: 'Swept Lightning Anchor' }),
   multisig: (m: number, n: number) => ({ type: 'multisig', m, n, label: $localize`:@@address-label.multisig:Multisig ${m}:multisigM: of ${n}:multisigN:` }),
   anchor: () => ({ type: 'anchor', label: 'anchor' }),
-  pqb: () => ({ type: 'pqb', label: 'PQB' }),
-  qsb: () => ({ type: 'qsb', label: 'QSB' }),
+  pqb: () => ({ type: 'pqb', label: 'PQB', tooltip: $localize`:@@pqb.tooltip:Post-Quantum Bitcoin lock (PQB v1)`, faq: 'what-is-a-post-quantum-output' }),
+  qsb: () => ({ type: 'qsb', label: 'QSB', tooltip: $localize`:@@qsb.tooltip:Quantum-Safe Bitcoin lock (QSB)`, faq: 'what-is-a-post-quantum-output' }),
 };
 
 export class ScriptInfo {
@@ -327,6 +329,59 @@ export function postQuantumScheme(hex: string): 'pqb' | 'qsb' | undefined {
     return 'qsb';
   }
   return isPqbScript(hex) ? 'pqb' : undefined;
+}
+
+/** the plain sha256 of a script: its Esplora/Electrum script hash */
+export function scriptHash(hex: string): string {
+  return bytesToHex(hash(hexToBytes(hex)));
+}
+
+/** labels for the sections of a PQB v1 lock, keyed by ASM instruction index */
+export function pqbLockMarkers(): Record<number, string> {
+  return {
+    0: $localize`:@@pqb.lock.depth-guard:Depth guard`,
+    3: $localize`:@@pqb.lock.ecdsa-cosignature:ECDSA co-signature`,
+    5: $localize`:@@pqb.lock.owner-pubkey-hash:Owner's public key hash`,
+    8: $localize`:@@pqb.lock.pinning:Pinning`,
+    34: $localize`:@@pqb.lock.shared-table:Shared table (109 entries)`,
+    253: $localize`:@@pqb.lock.round-1:Round 1`,
+    378: $localize`:@@pqb.lock.round-2:Round 2`,
+  };
+}
+
+/** labels for the items of a PQB v1 ScriptSig, keyed by ASM instruction index */
+export function pqbUnlockMarkers(): Record<number, string> {
+  return {
+    0: $localize`:@@pqb.unlock.round-1-puzzle-key:Round 1 puzzle key`,
+    1: $localize`:@@pqb.unlock.round-1-recovered-keys:Round 1 recovered keys`,
+    9: $localize`:@@pqb.unlock.round-2-puzzle-key:Round 2 puzzle key`,
+    10: $localize`:@@pqb.unlock.round-2-recovered-keys:Round 2 recovered keys`,
+    19: $localize`:@@pqb.unlock.round-2-secrets:Round 2 revealed secrets`,
+    28: $localize`:@@pqb.unlock.round-1-secrets:Round 1 revealed secrets`,
+    36: $localize`:@@pqb.unlock.round-2-indices:Round 2 selection indices (stack positions)`,
+    45: $localize`:@@pqb.unlock.round-1-indices:Round 1 selection indices (stack positions)`,
+    53: $localize`:@@pqb.unlock.round-1-menu-secret:Round 1 menu secret (not the owner's signature)`,
+    54: $localize`:@@pqb.unlock.round-1-menu-index:Round 1 menu index`,
+    55: $localize`:@@pqb.unlock.round-2-menu-secret:Round 2 menu secret (not the owner's signature)`,
+    56: $localize`:@@pqb.unlock.round-2-menu-index:Round 2 menu index`,
+    57: $localize`:@@pqb.unlock.pinning-menu-index:Pinning menu index`,
+    58: $localize`:@@pqb.unlock.pinning-menu-secret:Pinning menu secret (not the owner's signature)`,
+    59: $localize`:@@pqb.unlock.pinning-puzzle-key:Pinning puzzle key`,
+    60: $localize`:@@pqb.unlock.owner-signature:Owner's ECDSA signature`,
+    61: $localize`:@@pqb.unlock.owner-pubkey:Owner's public key`,
+  };
+}
+
+/** the 62 ASM instructions of a complete PQB v1 ScriptSig (every one a push with its data), or null */
+export function pqbUnlockItems(scriptsigAsm: string): string[] | null {
+  if (!scriptsigAsm) {
+    return null;
+  }
+  const items = scriptsigAsm.split('OP_').map(instruction => instruction.trim()).filter(instruction => instruction !== '');
+  if (items.length !== 62 || !items.every(item => /^(0|PUSHNUM_([1-9]|1[0-6]|NEG1)|(PUSHBYTES_\d+|PUSHDATA[124]) [0-9a-f]+)$/.test(item))) {
+    return null;
+  }
+  return items;
 }
 
 /** Returns the last push of a script as a number, the push can be OP_0, OP_PUSHNUM_<1-16>, or OP_PUSHBYTES_<1-75> */

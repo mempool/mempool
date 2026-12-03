@@ -12,6 +12,7 @@ import { detectTimelockTooltips } from '@app/shared/script.utils';
 export class AsmComponent {
   @Input() asm: string;
   @Input() crop: number = 0;
+  @Input() markers: Record<number, string> | null = null;
   @Input() annotations: {
     signatures: Record<string, { sig: SigInfo, vindex: number }>,
     selectedSig: SigInfo | null,

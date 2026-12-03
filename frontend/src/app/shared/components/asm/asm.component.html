@@ -1,5 +1,8 @@
 <div class="asm">
   @for (instruction of instructions; track instruction.instruction; let i = $index) {
+    @if (markers?.[i]) {
+      <span class="marker">{{ markers[i] }}</span>
+    }
     <span [class]='opcodeStyles.get(instruction.instruction)'>OP_{{instruction.instruction}}</span>
     @for (arg of instruction.args; track arg; let j = $index) {
       @if (j === 0 && arg && instruction.timelockTooltip !== undefined) {

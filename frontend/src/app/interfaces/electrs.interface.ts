@@ -79,6 +79,8 @@ export interface Vin {
   lazy?: boolean;
   // Ord
   isInscription?: boolean;
+  // PQB
+  pqbUnlock?: boolean;
   // temporary field for extracted raw simplicity scripts
   inner_simplicityscript?: string;
   // parsed taproot info
@@ -109,6 +111,8 @@ export interface Vout {
   pegout?: Pegout;
   // Ord
   isRunestone?: boolean;
+  // post-quantum locks
+  postQuantumScheme?: 'pqb' | 'qsb';
 }
 
 interface Pegout {
