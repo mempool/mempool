@@ -257,12 +257,12 @@ export class ScriptDebuggerComponent implements OnChanges, AfterViewInit, AfterV
   }
 
   ngAfterViewInit(): void {
-    this.reveal();
-  }
-
-  private reveal(): void {
-    this.host.nativeElement.scrollIntoView({ behavior: scrollBehavior() });
-    this.host.nativeElement.focus({ preventScroll: true });
+    const host = this.host.nativeElement;
+    const box = host.getBoundingClientRect();
+    if (box.bottom <= 0 || box.top >= window.innerHeight) {
+      host.scrollIntoView({ behavior: scrollBehavior(), block: 'nearest' });
+    }
+    host.focus({ preventScroll: true });
   }
 
   ngOnDestroy(): void {
@@ -372,7 +372,7 @@ export class ScriptDebuggerComponent implements OnChanges, AfterViewInit, AfterV
       return;
     }
     if (changes.vinIndex && !changes.vinIndex.firstChange) {
-      this.reveal();
+      this.host.nativeElement.focus({ preventScroll: true });
     }
     const vin = this.tx?.vin?.[this.vinIndex];
     const program = vin ? buildProgram(vin) : null;
@@ -983,7 +983,8 @@ export class ScriptDebuggerComponent implements OnChanges, AfterViewInit, AfterV
     }
     const minLeft = pane.scrollLeft + TOOLTIP_MARGIN;
     const maxLeft = pane.scrollLeft + pane.clientWidth - tooltip.offsetWidth - TOOLTIP_MARGIN;
-    const left = Math.max(minLeft, Math.min(block?.segments?.[0].x ?? anchor.x, maxLeft));
+    const centre = this.hexMarker?.x ?? anchor.x;
+    const left = Math.max(minLeft, Math.min(centre - tooltip.offsetWidth / 2, maxLeft));
     tooltip.style.top = `${Math.max(TOOLTIP_EDGE, top)}px`;
     tooltip.style.left = `${left}px`;
   }

@@ -743,6 +743,44 @@ export function buildProgram(vin: Vin): ScriptProgram | null {
   return null;
 }
 
+export interface PreviewChip {
+  name: string;
+  category: OpCategory;
+  unlocking: boolean;
+  startsLocking: boolean;
+}
+
+export interface ScriptPreview {
+  chips: PreviewChip[];
+  total: number;
+}
+
+function isUnlocking(op: ScriptOp): boolean {
+  return op.section === 'scriptsig' || op.section === 'witness';
+}
+
+function previewChip(op: ScriptOp, previous: ScriptOp | undefined): PreviewChip {
+  const unlocking = isUnlocking(op);
+  const startsLocking = !unlocking && !!previous && isUnlocking(previous);
+  if (op.code !== null && (op.code === 0x00 || op.code > 0x4e)) {
+    return { name: op.name.replace(/^OP_/, ''), category: OPCODES[op.code].category, unlocking, startsLocking };
+  }
+  const size = op.data
+    ? $localize`:@@script-debugger.bytes:${op.data.length / 2}:count: bytes`
+    : $localize`:@@script-debugger.empty:empty`;
+  return { name: op.label || size, category: 'push', unlocking, startsLocking };
+}
+
+// The first maxChips ops of vin's program as named chips, and how many ops it has in total. Null when vin has no program
+export function scriptPreview(vin: Vin, maxChips: number): ScriptPreview | null {
+  const program = buildProgram(vin);
+  if (!program) {
+    return null;
+  }
+  const chips = program.ops.slice(0, maxChips).map((op, i) => previewChip(op, program.ops[i - 1]));
+  return { chips, total: program.ops.length };
+}
+
 // buildProgram's cases from the input's shape alone, without parsing any script, so the transaction page can mark every
 // debuggable input cheaply; the program is built only for the input opened in the debugger
 export function isDebuggable(vin: Vin): boolean {
