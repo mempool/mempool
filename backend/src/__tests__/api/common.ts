@@ -1,10 +1,11 @@
 import { Common } from '../../api/common';
-import { MempoolTransactionExtended, TransactionExtended } from '../../mempool.interfaces';
+import { MempoolTransactionExtended, TransactionExtended, TransactionFlags } from '../../mempool.interfaces';
 
 const randomTransactions = require('./test-data/transactions-random.json');
 const replacedTransactions = require('./test-data/transactions-replaced.json');
 const rbfTransactions = require('./test-data/transactions-rbfs.json');
 const nonStandardTransactions = require('./test-data/non-standard-txs.json');
+const postQuantumTransactions = require('./test-data/transactions-post-quantum.json');
 
 describe('Common', () => {
   describe('RBF', () => {
@@ -35,6 +36,23 @@ describe('Common', () => {
       randomTransactions.forEach((tx) => {
         expect(Common.isNonStandard(tx)).toEqual(false);
       });
+    });
+
+    test('should flag the PQB and QSB funding and spending transactions', () => {
+      postQuantumTransactions.forEach((tx) => {
+        expect(BigInt(Common.getTransactionFlags(tx)) & TransactionFlags.post_quantum).toEqual(TransactionFlags.post_quantum);
+      });
+    });
+
+    test('should not flag other transactions as post-quantum', () => {
+      randomTransactions.forEach((tx) => {
+        expect(BigInt(Common.getTransactionFlags(tx)) & TransactionFlags.post_quantum).toEqual(0n);
+      });
+    });
+
+    test('should not throw on a 4,696-byte script whose last push runs past its end', () => {
+      const tx = { ...randomTransactions[0], vout: [{ ...randomTransactions[0].vout[0], scriptpubkey: '6a' + '00'.repeat(4694) + '14', scriptpubkey_type: 'nonstandard' }] };
+      expect(BigInt(Common.getTransactionFlags(tx)) & TransactionFlags.post_quantum).toEqual(0n);
     });
   });
 

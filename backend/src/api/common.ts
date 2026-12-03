@@ -7,7 +7,7 @@ import { isIP } from 'net';
 import transactionUtils from './transaction-utils';
 import { isPoint } from '../utils/secp256k1';
 import logger from '../logger';
-import { getVarIntLength, opcodes, parseMultisigScript } from '../utils/bitcoin-script';
+import { getVarIntLength, isPostQuantumScript, opcodes, parseMultisigScript } from '../utils/bitcoin-script';
 import { IEsploraApi } from './bitcoin/esplora-api.interface';
 
 // Bitcoin Core default policy settings
@@ -660,6 +660,9 @@ export class Common {
       if (vin.prevout?.scriptpubkey_address) {
         reusedInputAddresses[vin.prevout?.scriptpubkey_address] = (reusedInputAddresses[vin.prevout?.scriptpubkey_address] || 0) + 1;
       }
+      if (isPostQuantumScript(vin.prevout?.scriptpubkey)) {
+        flags |= TransactionFlags.post_quantum;
+      }
       inValues[vin.prevout?.value || Math.random()] = (inValues[vin.prevout?.value || Math.random()] || 0) + 1;
     }
     if (rbf) {
@@ -693,6 +696,9 @@ export class Common {
         case 'v0_p2wsh': flags |= TransactionFlags.p2wsh; break;
         case 'v1_p2tr': flags |= TransactionFlags.p2tr; break;
         case 'op_return': flags |= TransactionFlags.op_return; break;
+      }
+      if (isPostQuantumScript(vout.scriptpubkey)) {
+        flags |= TransactionFlags.post_quantum;
       }
       if (vout.scriptpubkey_address) {
         reusedOutputAddresses[vout.scriptpubkey_address] = (reusedOutputAddresses[vout.scriptpubkey_address] || 0) + 1;

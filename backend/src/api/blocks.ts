@@ -1123,6 +1123,10 @@ class Blocks {
       }
     }
 
+    if (unclassifiedBlocksList.length) {
+      // rebuild the flag values of the reclassified blocks
+      this.flagValuesDeleteQueue.push(unclassifiedBlocksList[unclassifiedBlocksList.length - 1].height);
+    }
     this.classifyingBlocks = false;
   }
 

@@ -1,3 +1,5 @@
+import { createHash } from 'crypto';
+
 const opcodes = {
   OP_FALSE: 0,
   OP_0: 0,
@@ -188,6 +190,47 @@ export function parseMultisigScript(script: string): void | { m: number, n: numb
   }
 
   return { m, n };
+}
+
+const PQB_MASKED_SHA256 = 'f298beb86ad45a0c210e52a93bd1cf45d145899af88d8909f06840a60024d99b';
+
+/** detects a fireblocks-labs/pqb v1 lock: a 4,696-byte script whose sha256, with every 20-byte push (the seed-derived hashes) zeroed, matches PQB v1 */
+function isPqbScript(hex: string | undefined): boolean {
+  if (hex?.length !== 9392) {
+    return false;
+  }
+  const script = new Uint8Array(Buffer.from(hex, 'hex'));
+  let i = 0;
+  while (i < script.length) {
+    const op = script[i++];
+    if (op === 0 || op > 0x4e) {
+      continue;
+    }
+    let length = op;
+    if (op === 0x4c) {
+      length = script[i];
+      i += 1;
+    } else if (op === 0x4d) {
+      length = script[i] | (script[i + 1] << 8);
+      i += 2;
+    } else if (op === 0x4e) {
+      length = (script[i] | (script[i + 1] << 8) | (script[i + 2] << 16) | (script[i + 3] << 24)) >>> 0;
+      i += 4;
+    }
+    if (length === 20) {
+      script.fill(0, i, i + 20);
+    }
+    i += length;
+  }
+  return createHash('sha256').update(script).digest('hex') === PQB_MASKED_SHA256;
+}
+
+// every lock built by StarkWare's QSB tool starts by pushing the same pinning signature, derived from the label 'qsb_pin_nonce'
+const QSB_PREFIX = '383035022100cd5d30548bce1250c3c711be4b9a92d2716a8942d44d60954bfc8cd784658fa9021046a0e8dfe7826f5522c56def38a8f75e01';
+
+/** detects a post-quantum lock: fireblocks-labs/pqb v1 or StarkWare's QSB */
+export function isPostQuantumScript(hex: string | undefined): boolean {
+  return !!hex?.startsWith(QSB_PREFIX) || isPqbScript(hex);
 }
 
 export function getVarIntLength(n: number): number {

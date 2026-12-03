@@ -1,5 +1,5 @@
 import { TransactionFlags } from '@app/shared/filters.utils';
-import { getVarIntLength, parseMultisigScript, isPoint, parseTapscriptMultisig, parseTapscriptUnanimousMultisig, ScriptInfo, isPqbScript, pqbUnlockItems } from '@app/shared/script.utils';
+import { getVarIntLength, parseMultisigScript, isPoint, parseTapscriptMultisig, parseTapscriptUnanimousMultisig, ScriptInfo, isPqbScript, postQuantumScheme, pqbUnlockItems } from '@app/shared/script.utils';
 import { Transaction, Vin, Vout } from '@interfaces/electrs.interface';
 import { CpfpInfo, RbfInfo, TransactionStripped } from '@interfaces/node-api.interface';
 import { StateService } from '@app/services/state.service';
@@ -880,6 +880,9 @@ export function getTransactionFlags(tx: Transaction, cpfpInfo?: CpfpInfo, replac
     if (vin.prevout?.scriptpubkey_address) {
       reusedInputAddresses[vin.prevout?.scriptpubkey_address] = (reusedInputAddresses[vin.prevout?.scriptpubkey_address] || 0) + 1;
     }
+    if (postQuantumScheme(vin.prevout?.scriptpubkey)) {
+      flags |= TransactionFlags.post_quantum;
+    }
     inValues[vin.prevout?.value || Math.random()] = (inValues[vin.prevout?.value || Math.random()] || 0) + 1;
   }
   if (rbf) {
@@ -913,6 +916,9 @@ export function getTransactionFlags(tx: Transaction, cpfpInfo?: CpfpInfo, replac
       case 'v0_p2wsh': flags |= TransactionFlags.p2wsh; break;
       case 'v1_p2tr': flags |= TransactionFlags.p2tr; break;
       case 'op_return': flags |= TransactionFlags.op_return; break;
+    }
+    if (postQuantumScheme(vout.scriptpubkey)) {
+      flags |= TransactionFlags.post_quantum;
     }
     if (vout.scriptpubkey_address) {
       reusedOutputAddresses[vout.scriptpubkey_address] = (reusedOutputAddresses[vout.scriptpubkey_address] || 0) + 1;

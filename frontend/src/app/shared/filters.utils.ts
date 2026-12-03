@@ -1,3 +1,5 @@
+import { IconName } from '@fortawesome/fontawesome-common-types';
+
 export interface Filter {
   key: string,
   label: string,
@@ -7,6 +9,7 @@ export interface Filter {
   important?: boolean,
   tooltip?: boolean,
   txPage?: boolean,
+  faIcon?: IconName,
 }
 
 export type FilterMode = 'and' | 'or' | 'nor';
@@ -36,6 +39,7 @@ export const TransactionFlags = {
   p2wpkh:                                             0b00010000_00000000n,
   p2wsh:                                              0b00100000_00000000n,
   p2tr:                                               0b01000000_00000000n,
+  post_quantum:                                       0b10000000_00000000n,
   // behavior
   cpfp_parent:                               0b00000001_00000000_00000000n,
   cpfp_child:                                0b00000010_00000000_00000000n,
@@ -85,6 +89,7 @@ export const TransactionFilters: { [key: string]: Filter } = {
     v2: { key: 'v2', label: 'Version 2', flag: TransactionFlags.v2, toggle: 'version', tooltip: true, txPage: false, },
     v3: { key: 'v3', label: 'Version 3', flag: TransactionFlags.v3, toggle: 'version', tooltip: true, txPage: false, },
     nonstandard: { key: 'nonstandard', label: 'Non-Standard', flag: TransactionFlags.nonstandard, important: true, tooltip: true, txPage: true, },
+    post_quantum: { key: 'post_quantum', label: 'Post-quantum', flag: TransactionFlags.post_quantum, important: true, tooltip: true, txPage: true, faIcon: 'atom', },
     /* address types */
     p2pk: { key: 'p2pk', label: 'P2PK', flag: TransactionFlags.p2pk, important: true, tooltip: true, txPage: true, },
     p2ms: { key: 'p2ms', label: 'Bare multisig', flag: TransactionFlags.p2ms, important: true, tooltip: true, txPage: true, },
@@ -117,7 +122,7 @@ export const TransactionFilters: { [key: string]: Filter } = {
 };
 
 export const FilterGroups: { label: string, filters: Filter[]}[] = [
-  { label: $localize`:@@885666551418fd59011ceb09d5c481095940193b:Features`, filters: ['rbf', 'no_rbf', 'v1', 'v2', 'v3', 'nonstandard'] },
+  { label: $localize`:@@885666551418fd59011ceb09d5c481095940193b:Features`, filters: ['rbf', 'no_rbf', 'v1', 'v2', 'v3', 'nonstandard', 'post_quantum'] },
   { label: $localize`Address Types`, filters: ['p2pk', 'p2ms', 'p2pkh', 'p2sh', 'p2wpkh', 'p2wsh', 'p2tr'] },
   { label: $localize`Behavior`, filters: ['cpfp_parent', 'cpfp_child', 'replacement', 'acceleration'] },
   { label: $localize`Data`, filters: ['op_return', 'fake_pubkey', 'fake_scripthash', 'inscription', 'annex'] },
