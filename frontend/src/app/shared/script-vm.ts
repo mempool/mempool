@@ -3,6 +3,7 @@ import { ripemd160 } from '@app/shared/ripemd160';
 import { sha1 } from '@app/shared/sha1';
 import { hexStringToUint8Array, uint8ArrayToHexString, isDERSig, isWitnessProgram, parseTaproot } from '@app/shared/transaction.utils';
 import { isPoint } from '@app/shared/script.utils';
+import { SigChecker, SigResult, SigVersion } from '@app/shared/sighash';
 import { Vin } from '@interfaces/electrs.interface';
 
 export type ScriptSection = 'scriptsig' | 'scriptpubkey' | 'witness' | 'redeemscript' | 'witnessscript' | 'tapscript' | 'template';
@@ -33,6 +34,11 @@ export interface OpContext {
   op: ScriptOp;
   executing: boolean;
   tapscript: boolean;
+  verifier: SigVerifier;
+}
+
+export interface SigVerifier {
+  checkSig(sig: string, pubkey: string, opSigs?: string[]): boolean;
 }
 
 export interface OpcodeDef {
@@ -41,7 +47,6 @@ export interface OpcodeDef {
   description: string;
   reads: number | ((stack: string[]) => number);
   removes?: number;
-  sigUnverified?: boolean;
   flow?: boolean; // IF/NOTIF/ELSE/ENDIF also run inside a branch that isn't executed
   run?: (ctx: OpContext) => void;
 }
@@ -62,10 +67,16 @@ const errors = {
   stackLimit: $localize`:@@script-debugger.error.stack-limit:More than 1000 items on the stacks`,
   endFalse: $localize`:@@script-debugger.error.end-false:The script did not end with a single true item`,
   numOverflow: $localize`:@@script-debugger.error.num-overflow:Number is longer than 4 bytes`,
+  sigInvalid: $localize`:@@script-debugger.error.sig-invalid:Invalid signature`,
+  pubkeyEmpty: $localize`:@@script-debugger.error.pubkey-empty:Empty public key`,
 };
 
 const MAX_STACK = 1000;
 const MAX_NUM_BYTES = 4;
+const NO_CODE_SEPARATOR = -1;
+const TAPSCRIPT_NO_CODE_SEPARATOR = 0xffffffff;
+const TAPSCRIPT_PUBKEY_HEX_LENGTH = 64;
+const NO_OP_INDEX = -1;
 
 export function decodeNum(hex: string): number {
   const bytes = hexStringToUint8Array(hex);
@@ -197,23 +208,58 @@ function verify(value: string): void {
   }
 }
 
-// shortcut: signatures aren't checked, a non-empty one counts as valid (the tooltip says so). Exact for tapscript and
-// standard spends (NULLFAIL); a mined non-standard legacy / v0 spend that relies on a failing non-empty signature
-// shows the wrong path. Upgrade by verifying signatures (sighash + secp256k1) if those spends matter
-function sigResult(sig: string): string {
-  return sig !== '' ? TRUE : FALSE;
+function sigVersion(section: ScriptSection): SigVersion {
+  switch (section) {
+    case 'scriptsig':
+    case 'scriptpubkey':
+    case 'redeemscript':
+    case 'witness':
+      return 'base';
+    case 'witnessscript':
+    case 'template':
+      return 'witness_v0';
+    case 'tapscript':
+      return 'tapscript';
+    default: {
+      const unmapped: never = section;
+      return unmapped;
+    }
+  }
 }
 
-function multisig({ stack, tapscript }: OpContext): string {
+// Hex of the script push of data (hex) that FindAndDelete looks for: the shortest PUSHDATA form, never OP_1..OP_16
+function pushOf(data: string): string {
+  const length = data.length / 2;
+  const lengthHex = length.toString(16).padStart(2, '0');
+  if (length < 0x4c) {
+    return lengthHex + data;
+  }
+  if (length <= 0xff) {
+    return '4c' + lengthHex + data;
+  }
+  return '4d' + lengthHex.padStart(4, '0').replace(/(..)(..)/, '$2$1') + data;
+}
+
+function multisig({ stack, tapscript, verifier }: OpContext): string {
   if (tapscript) {
     throw new ScriptError(errors.notInTapscript);
   }
   const n = decodeNum(pop(stack));
-  popN(stack, n);
+  const keys = popN(stack, n);
   const m = decodeNum(pop(stack));
   const sigs = popN(stack, m);
   pop(stack); // extra item consumed by a historical off-by-one bug
-  return sigs.every(sig => sig !== '') ? TRUE : FALSE;
+  let keyIndex = keys.length - 1;
+  for (let sigIndex = sigs.length - 1; sigIndex >= 0; sigIndex--) {
+    while (keyIndex >= sigIndex && !verifier.checkSig(sigs[sigIndex], keys[keyIndex], sigs)) {
+      keyIndex--;
+    }
+    if (keyIndex < sigIndex) {
+      return FALSE;
+    }
+    keyIndex--;
+  }
+  return TRUE;
 }
 
 function multisigReads(stack: string[]): number {
@@ -253,9 +299,9 @@ const equal: OpRun = ({ stack }) => {
   stack.push(a === b ? TRUE : FALSE);
 };
 
-const checksig: OpRun = ({ stack }) => {
-  const [sig] = popN(stack, 2);
-  stack.push(sigResult(sig));
+const checksig: OpRun = ({ stack, verifier }) => {
+  const [sig, pubkey] = popN(stack, 2);
+  stack.push(verifier.checkSig(sig, pubkey) ? TRUE : FALSE);
 };
 
 const describe = {
@@ -271,6 +317,7 @@ export const OP_IF = 0x63;
 export const OP_NOTIF = 0x64;
 export const OP_ELSE = 0x67;
 export const OP_ENDIF = 0x68;
+const OP_CODESEPARATOR = 0xab;
 
 export const OPCODES: Record<number, OpcodeDef> = {
   0x00: { name: 'OP_0', category: 'push', reads: 0, run: pushData,
@@ -452,16 +499,16 @@ export const OPCODES: Record<number, OpcodeDef> = {
   0xaa: { name: 'OP_HASH256', category: 'crypto', reads: 1,
     description: $localize`:@@script-debugger.op.hash256:Replaces the top item with its double SHA-256 hash`,
     run: ({ stack }) => { stack.push(hashHex(data => sha256(sha256(data)), pop(stack))); } },
-  0xab: { name: 'OP_CODESEPARATOR', category: 'crypto', reads: 0, run: nothing,
+  [OP_CODESEPARATOR]: { name: 'OP_CODESEPARATOR', category: 'crypto', reads: 0, run: nothing,
     description: $localize`:@@script-debugger.op.codeseparator:Marks where the signed part of the script starts` },
-  0xac: { name: 'OP_CHECKSIG', category: 'crypto', reads: 2, sigUnverified: true, run: checksig,
+  0xac: { name: 'OP_CHECKSIG', category: 'crypto', reads: 2, run: checksig,
     description: $localize`:@@script-debugger.op.checksig:Pops a public key and a signature, and pushes true if the signature is valid for this transaction` },
-  0xad: { name: 'OP_CHECKSIGVERIFY', category: 'crypto', reads: 2, sigUnverified: true, run: andVerify(checksig),
+  0xad: { name: 'OP_CHECKSIGVERIFY', category: 'crypto', reads: 2, run: andVerify(checksig),
     description: $localize`:@@script-debugger.op.checksigverify:Checks the signature against the public key. The transaction is invalid if it does not match` },
-  0xae: { name: 'OP_CHECKMULTISIG', category: 'crypto', reads: multisigReads, sigUnverified: true,
+  0xae: { name: 'OP_CHECKMULTISIG', category: 'crypto', reads: multisigReads,
     description: $localize`:@@script-debugger.op.checkmultisig:Checks m signatures against n public keys, and pushes true if they all match`,
     run: ctx => { ctx.stack.push(multisig(ctx)); } },
-  0xaf: { name: 'OP_CHECKMULTISIGVERIFY', category: 'crypto', reads: multisigReads, sigUnverified: true,
+  0xaf: { name: 'OP_CHECKMULTISIGVERIFY', category: 'crypto', reads: multisigReads,
     description: $localize`:@@script-debugger.op.checkmultisigverify:Checks m signatures against n public keys. The transaction is invalid if they do not all match`,
     run: ctx => verify(multisig(ctx)) },
 
@@ -469,14 +516,14 @@ export const OPCODES: Record<number, OpcodeDef> = {
     description: $localize`:@@script-debugger.op.cltv:Checks the transaction's locktime has reached the top item (a block height or time)` },
   0xb2: { name: 'OP_CSV', category: 'locktime', reads: 1, removes: 0, run: ({ stack }) => { peek(stack); },
     description: $localize`:@@script-debugger.op.csv:Checks the input has waited at least the top item (blocks or time) since its output was confirmed` },
-  0xba: { name: 'OP_CHECKSIGADD', category: 'crypto', reads: 3, sigUnverified: true,
+  0xba: { name: 'OP_CHECKSIGADD', category: 'crypto', reads: 3,
     description: $localize`:@@script-debugger.op.checksigadd:Pops a public key, a number and a signature, and pushes the number plus 1 if the signature is valid`,
-    run: ({ stack, tapscript }) => {
+    run: ({ stack, tapscript, verifier }) => {
       if (!tapscript) {
         throw new ScriptError(errors.tapscriptOnly);
       }
-      const [sig, n] = popN(stack, 3);
-      stack.push(encodeNum(decodeNum(n) + (sigResult(sig) ? 1 : 0)));
+      const [sig, n, pubkey] = popN(stack, 3);
+      stack.push(encodeNum(decodeNum(n) + (verifier.checkSig(sig, pubkey) ? 1 : 0)));
     } },
   0xfd: { name: 'OP_PUBKEYHASH', category: 'invalid', reads: 0, description: describe.invalid },
   0xfe: { name: 'OP_PUBKEY', category: 'invalid', reads: 0, description: describe.invalid },
@@ -749,6 +796,7 @@ export interface Step {
   error?: string;
   result?: 'valid' | 'invalid';
   opSuccess?: boolean;
+  sigAssumed?: boolean;
 }
 
 // how many top items an op reads; if the stack is too short to tell, let the op itself report why it fails
@@ -777,13 +825,24 @@ export class ScriptVM {
   private alt: string[] = [];
   private afterScriptSig: string[] = [];
   private entries = 0; // stack items held by all snapshots so far (see MAX_SNAPSHOT_ENTRIES)
+  private ops: ScriptOp[] = [];
+  private txChecker: SigChecker | null = null;
+  private currentOpIndex = 0;
+  private sectionStartIndex = 0;
+  private lastCodeSeparatorIndex = NO_CODE_SEPARATOR;
+  private scriptCodeOpIndex = NO_OP_INDEX;
+  private opScriptCode = '';
+  private readonly verifier: SigVerifier = { checkSig: (sig, pubkey, opSigs) => this.checkSig(sig, pubkey, opSigs) };
 
-  run({ ops, tapscript, emptyRedeem }: ScriptProgram): Step[] {
+  run({ ops, tapscript, emptyRedeem }: ScriptProgram, txChecker: SigChecker | null = null): Step[] {
     this.steps = [];
     this.stack = [];
     this.alt = [];
     this.afterScriptSig = [];
     this.entries = 0;
+    this.ops = ops;
+    this.txChecker = txChecker;
+    this.scriptCodeOpIndex = NO_OP_INDEX;
     const exec = new ConditionStack();
     const opSuccessAt = tapscript ? ops.findIndex(op => op.code !== null && isOpSuccess(op.code)) : -1;
 
@@ -801,6 +860,8 @@ export class ScriptVM {
           return this.end(false, errors.endFalse);
         }
         this.alt = []; // one alt stack per script run
+        this.sectionStartIndex = i;
+        this.lastCodeSeparatorIndex = NO_CODE_SEPARATOR;
         if (op.section === 'tapscript' && opSuccessAt !== -1) {
           this.steps.push({ ...this.snapshot(opSuccessAt), result: 'valid', opSuccess: true });
           return this.steps;
@@ -809,6 +870,7 @@ export class ScriptVM {
 
       const step = this.snapshot(i);
       this.steps.push(step);
+      this.currentOpIndex = i;
       const stack = this.stack;
       const alt = this.alt;
       let removed = 0;
@@ -837,7 +899,10 @@ export class ScriptVM {
             if (def.flow && !outerOn) {
               step.notExecuted = true;
             }
-            def.run({ stack, alt, exec, op, executing, tapscript });
+            def.run({ stack, alt, exec, op, executing, tapscript, verifier: this.verifier });
+            if (executing && op.code === OP_CODESEPARATOR) {
+              this.lastCodeSeparatorIndex = i;
+            }
           } else {
             step.notExecuted = true;
           }
@@ -868,6 +933,73 @@ export class ScriptVM {
     const witnessRun = ops.some(op => op.section === 'witness' || op.section === 'witnessscript' || op.section === 'tapscript');
     const valid = witnessRun ? stack.length === 1 && castToBool(stack[0]) : stack.length > 0 && castToBool(stack[stack.length - 1]);
     return this.end(valid, valid ? undefined : errors.endFalse);
+  }
+
+  // Checks sig against pubkey with the checker. opSigs are all the signatures the running op takes (CHECKMULTISIG).
+  // When the checker is missing or can't tell, a non-empty signature counts as valid (the tooltip says so): exact for
+  // standard spends (NULLFAIL), but a mined spend that relies on a failing non-empty signature shows the wrong path
+  private checkSig(sig: string, pubkey: string, opSigs: string[] = [sig]): boolean {
+    const version = sigVersion(this.ops[this.currentOpIndex].section);
+    if (version === 'tapscript' && pubkey === '') {
+      throw new ScriptError(errors.pubkeyEmpty);
+    }
+    if (sig === '') {
+      return false;
+    }
+    const unknownKeyType = version === 'tapscript' && pubkey.length !== TAPSCRIPT_PUBKEY_HEX_LENGTH;
+    let valid: SigResult = null;
+    if (this.txChecker && !unknownKeyType) {
+      valid = this.txChecker.check({
+        sig,
+        pubkey,
+        version,
+        scriptCode: this.scriptCode(version, opSigs),
+        tapscriptCodeSeparator: this.tapscriptCodeSeparator(),
+      });
+    }
+    if (valid === null) {
+      this.steps[this.steps.length - 1].sigAssumed = true;
+      return true;
+    }
+    if (!valid && version === 'tapscript') {
+      throw new ScriptError(errors.sigInvalid);
+    }
+    return valid;
+  }
+
+  // The script the running op's signatures commit to, built once per op: it is the same for every key
+  // CHECKMULTISIG tries. opSigs are all the signatures that op takes
+  private scriptCode(version: SigVersion, opSigs: string[]): string {
+    if (this.scriptCodeOpIndex !== this.currentOpIndex) {
+      this.scriptCodeOpIndex = this.currentOpIndex;
+      this.opScriptCode = this.buildScriptCode(version, opSigs);
+    }
+    return this.opScriptCode;
+  }
+
+  // The running section from its last executed OP_CODESEPARATOR. The base version also drops every OP_CODESEPARATOR
+  // and every push of one of opSigs (FindAndDelete). Tapscript commits to its leaf instead
+  private buildScriptCode(version: SigVersion, opSigs: string[]): string {
+    if (version === 'tapscript') {
+      return '';
+    }
+    const section = this.ops[this.currentOpIndex].section;
+    const deletedPushes = version === 'base' ? opSigs.map(pushOf) : [];
+    const start = Math.max(this.sectionStartIndex, this.lastCodeSeparatorIndex + 1);
+    let code = '';
+    for (let i = start; this.ops[i]?.section === section; i++) {
+      const bytes = (this.ops[i].prefix ?? '') + (this.ops[i].data ?? '');
+      if (version !== 'base' || (this.ops[i].code !== OP_CODESEPARATOR && !deletedPushes.includes(bytes))) {
+        code += bytes;
+      }
+    }
+    return code;
+  }
+
+  private tapscriptCodeSeparator(): number {
+    return this.lastCodeSeparatorIndex === NO_CODE_SEPARATOR
+      ? TAPSCRIPT_NO_CODE_SEPARATOR
+      : this.lastCodeSeparatorIndex - this.sectionStartIndex;
   }
 
   private snapshot(opIndex: number | null): Step {
