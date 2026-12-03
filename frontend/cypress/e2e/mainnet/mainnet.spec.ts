@@ -217,6 +217,20 @@ describe('Mainnet', () => {
         cy.get('[data-cy="tx-1"] .table-tx-vout .highlight').invoke('text').should('contain', `${address}`);
       });
 
+      it('highlights the input and output of a PQB lock on its script hash page', () => {
+        const scriptHash = '94ff13a690e817e765afdce95739ed280166b924c229ddc654df8d98c6cc64fe';
+        cy.visit(`/scripthash/${scriptHash}`);
+        cy.waitForSkeletonGone();
+        cy.get('.address-table app-address-labels').should('contain.text', 'PQB');
+        cy.get('.qrSpan').should('not.exist');
+        cy.get('[data-cy="tx-0"] .table-tx-vin .highlight').its('length').should('equal', 1);
+        cy.get('[data-cy="tx-1"] .table-tx-vout .highlight').its('length').should('equal', 1);
+
+        cy.visit('/tx/7bad128d9968b6256977061ea896b838fd2564a51d1dd6ecc9c95bc4c0d66788');
+        cy.waitForSkeletonGone();
+        cy.get(`.table-tx-vout a[href$="/scripthash/${scriptHash}"]`).should('exist');
+      });
+
       describe('address poisoning', () => {
         it('highlights potential address poisoning attacks on outputs, prefix and infix', () => {
           const txid = '152a5dea805f95d6f83e50a9fd082630f542a52a076ebabdb295723eaf53fa30';

@@ -513,6 +513,7 @@
     <li>Its publishers describe it as unaudited research code, not intended to custody mainnet assets.</li>
   </ul>
   <p>Turn on Details on a PQB transaction to see the sections of its script and what each revealed item is. The whitepaper and code are at <a href="https://github.com/fireblocks-labs/pqb" target="_blank">github.com/fireblocks-labs/pqb</a>.</p>
+  <p>A PQB output's script hash page warns when the script has been paid more than once.</p>
   <p><b>QSB</b> (Quantum-Safe Bitcoin) was published by StarkWare (Avihu Levy) in April 2026. It is purely hash-based: a spend reveals one-time secrets and carries no owner signature. It relies on two legacy-script quirks, FindAndDelete in <code>OP_CHECKMULTISIG</code> and the SIGHASH_SINGLE bug. The QSB paper rates forging at about 2<sup>118</sup> work classically and about 2<sup>59</sup> with a quantum computer; the variant used on mainnet is slightly weaker. Most QSB locks on mainnet are 9,923 bytes, and the first spend was in block 964,199 (August 2026). In October 2026 the QSB tool was fixed for a flaw in its earlier lock layout: one round's check result was never read, so that round enforced nothing. The paper and code are at <a href="https://github.com/avihu28/Quantum-Safe-Bitcoin-Transactions" target="_blank">github.com/avihu28/Quantum-Safe-Bitcoin-Transactions</a>.</p>
 </ng-template>
 

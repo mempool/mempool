@@ -19,7 +19,7 @@ import { ADDRESS_SIMILARITY_THRESHOLD, AddressMatch, AddressSimilarity, AddressT
 import { processInputSignatures, Sighash, SigInfo, SighashLabels, parseTaproot } from '@app/shared/transaction.utils';
 import { ActivatedRoute } from '@angular/router';
 import { SighashFlag } from '@app/shared/transaction.utils';
-import { postQuantumScheme, pqbLockMarkers, pqbUnlockItems, pqbUnlockMarkers } from '@app/shared/script.utils';
+import { postQuantumScheme, pqbLockMarkers, pqbUnlockItems, pqbUnlockMarkers, scriptHash } from '@app/shared/script.utils';
 
 @Component({
   selector: 'app-transactions-list',
@@ -265,11 +265,12 @@ export class TransactionsListComponent implements OnInit, OnChanges, OnDestroy {
           tx['addressValue'] = getAddressActivity(tx, this.addresses).value;
         }
 
-        for (const vout of tx.vout) {
+        for (const vout of [...tx.vout, ...tx.vin.map(vin => vin.prevout).filter(prevout => prevout)]) {
           vout.postQuantumScheme ??= postQuantumScheme(vout.scriptpubkey);
+          vout.postQuantumScriptHash ??= vout.postQuantumScheme && scriptHash(vout.scriptpubkey);
         }
         for (const vin of tx.vin) {
-          if (vin.prevout && (vin.prevout.postQuantumScheme ??= postQuantumScheme(vin.prevout.scriptpubkey)) === 'pqb') {
+          if (vin.prevout?.postQuantumScheme === 'pqb') {
             vin.pqbUnlock = !!pqbUnlockItems(vin.scriptsig_asm);
           }
         }

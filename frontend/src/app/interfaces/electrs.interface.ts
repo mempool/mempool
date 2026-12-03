@@ -113,6 +113,7 @@ export interface Vout {
   isRunestone?: boolean;
   // post-quantum locks
   postQuantumScheme?: 'pqb' | 'qsb';
+  postQuantumScriptHash?: string;
 }
 
 interface Pegout {
@@ -152,6 +153,7 @@ export interface Address {
   chain_stats: ChainStats;
   mempool_stats: MempoolStats;
   is_pubkey?: boolean;
+  is_scripthash?: boolean;
 }
 
 export interface ScriptHash {

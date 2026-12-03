@@ -1,9 +1,13 @@
 <div class="container-xl" [class.liquid-address]="network === 'liquid' || network === 'liquidtestnet'">
   <div class="title-address">
-    <h1 i18n="shared.address">Address</h1>
+    @if (isScriptHashRoute) {
+      <h1 i18n="address.script-hash">Script hash</h1>
+    } @else {
+      <h1 i18n="shared.address">Address</h1>
+    }
     <div class="tx-link">
-      <app-truncate [text]="addressString" [lastChars]="8" [link]="['/address/' | relativeUrl, addressString]">
-        <span class="qrSpan" (mouseover)="showQR = true" (mouseout)="showQR = false" (pointerdown)="showQR = true">
+      <app-truncate [text]="addressString" [lastChars]="8" [link]="[(isScriptHashRoute ? '/scripthash/' : '/address/') | relativeUrl, addressString]">
+        <span *ngIf="!isScriptHashRoute" class="qrSpan" (mouseover)="showQR = true" (mouseout)="showQR = false" (pointerdown)="showQR = true">
           <fa-icon [icon]="['fas', 'qrcode']" [fixedWidth]="true" [style.font-size]="isMobile ? '18px' : '12px'"></fa-icon>
           <div class="qr-wrapper" [hidden]="!showQR">
             <app-qrcode [size]="200" [data]="addressString"></app-qrcode>
@@ -17,6 +21,9 @@
   <div class="clearfix"></div>
 
   <ng-template [ngIf]="!isLoadingAddress && !error">
+    @if (pqbFundedCount > 1) {
+      <div class="alert alert-mempool" role="alert" i18n="address.pqb-reuse">This PQB lock was paid {{ pqbFundedCount }} times. Its secrets are one-time: spending it a second time publishes another set and lowers its hash-based security from about 64 to about 45 Grover bits.</div>
+    }
     <div class="box">
 
       <div class="row">
@@ -115,7 +122,7 @@
         </div>
         <div class="row">
           <div class="col-md">
-            <app-address-graph [address]="addressString" [isPubkey]="address?.is_pubkey" [stats]="address.chain_stats" [period]="balancePeriod" left="80" />
+            <app-address-graph [address]="addressString" [isPubkey]="address?.is_pubkey" [isScriptHash]="address?.is_scripthash" [stats]="address.chain_stats" [period]="balancePeriod" left="80" />
           </div>
         </div>
       </div>
@@ -156,7 +163,7 @@
       }
     </div>
 
-    <app-transactions-list [transactions]="transactions" [txHeaderTemplate]="showBlockGroups ? blockGroupHeader : null" [showConfirmations]="true" [addresses]="[address.address]" [acceleratedTxids]="acceleratedTxids" (loadMore)="loadMore()"></app-transactions-list>
+    <app-transactions-list [transactions]="transactions" [txHeaderTemplate]="showBlockGroups ? blockGroupHeader : null" [showConfirmations]="true" [addresses]="[addressKey]" [acceleratedTxids]="acceleratedTxids" (loadMore)="loadMore()"></app-transactions-list>
 
     <ng-template #blockGroupHeader let-tx let-index="index">
       @if (blockGroupStarts.get(tx.txid); as group) {
@@ -326,9 +333,11 @@
 <ng-template #typeRow>
   <td i18n="address.type">Type</td>
   <td class="wrap-cell">
-    <span placement="bottom" class="badge bg-primary">
-      <app-address-type [address]="addressTypeInfo"></app-address-type>
-    </span>
+    @if (!scriptScheme) {
+      <span placement="bottom" class="badge bg-primary">
+        <app-address-type [address]="addressTypeInfo"></app-address-type>
+      </span>
+    }
     <button *ngIf="showTaprootPsbtButton()" type="button" class="btn btn-sm taproot-psbt-btn" (click)="taprootPsbtExpanded = !taprootPsbtExpanded" i18n-ngbTooltip="address.taproot-psbt-add-unpublished-spend-paths" ngbTooltip="Add unpublished spending paths">
       <fa-icon [icon]="['fas', 'code-fork']" [fixedWidth]="true"></fa-icon>
     </button>

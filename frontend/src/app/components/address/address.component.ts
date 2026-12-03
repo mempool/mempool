@@ -3,7 +3,7 @@ import { UntypedFormBuilder, UntypedFormGroup } from '@angular/forms';
 import { ActivatedRoute, ParamMap } from '@angular/router';
 import { ElectrsApiService } from '@app/services/electrs-api.service';
 import { switchMap, filter, catchError, map, tap } from 'rxjs/operators';
-import { Address, ChainStats, Transaction, Utxo, Vin } from '@interfaces/electrs.interface';
+import { Address, ChainStats, Transaction, Utxo, Vin, Vout } from '@interfaces/electrs.interface';
 import { WebsocketService } from '@app/services/websocket.service';
 import { StateService } from '@app/services/state.service';
 import { AudioService } from '@app/services/audio.service';
@@ -15,6 +15,7 @@ import { AddressInformation } from '@interfaces/node-api.interface';
 import { AddressTypeInfo } from '@app/shared/address-utils';
 import { AddressBlockGroup, buildAddressBlockGroups } from '@components/address-blocks/address-blocks.utils';
 import { extractTapLeaves, fillTapTree, convertTextToBuffer, PsbtKeyValue } from '@app/shared/transaction.utils';
+import { postQuantumScheme, scriptHash } from '@app/shared/script.utils';
 
 class AddressStats implements ChainStats {
   address: string;
@@ -123,6 +124,10 @@ export class AddressComponent implements OnInit, OnDestroy {
 
   address: Address;
   addressString: string;
+  isScriptHashRoute = false;
+  scriptOutput: Vout | null = null;
+  scriptScheme: 'pqb' | 'qsb' | undefined;
+  pqbFundedCount = 0;
   isLoadingAddress = true;
   transactions: Transaction[];
   utxos: Utxo[];
@@ -233,6 +238,9 @@ export class AddressComponent implements OnInit, OnDestroy {
           this.updateBlockGroups();
           this.utxos = null;
           this.addressInfo = null;
+          this.scriptOutput = null;
+          this.scriptScheme = undefined;
+          this.pqbFundedCount = 0;
           this.exampleChannel = null;
           this.tapTreeIncomplete = false;
           this.taprootPsbtExpanded = false;
@@ -240,10 +248,13 @@ export class AddressComponent implements OnInit, OnDestroy {
           this.psbtError = undefined;
           document.body.scrollTo(0, 0);
           this.addressString = params.get('id') || '';
-          if (/^[A-Z]{2,5}1[AC-HJ-NP-Z02-9]{8,100}|04[a-fA-F0-9]{128}|(02|03)[a-fA-F0-9]{64}$/.test(this.addressString)) {
+          this.isScriptHashRoute = this.route.snapshot.routeConfig?.path === 'scripthash/:id';
+          if (this.isScriptHashRoute || /^[A-Z]{2,5}1[AC-HJ-NP-Z02-9]{8,100}|04[a-fA-F0-9]{128}|(02|03)[a-fA-F0-9]{64}$/.test(this.addressString)) {
             this.addressString = this.addressString.toLowerCase();
           }
-          this.seoService.setTitle($localize`:@@address.component.browser-title:Address: ${this.addressString}:INTERPOLATION:`);
+          this.seoService.setTitle(this.isScriptHashRoute
+            ? $localize`:@@address.component.script-hash-browser-title:Script hash: ${this.addressString}:INTERPOLATION:`
+            : $localize`:@@address.component.browser-title:Address: ${this.addressString}:INTERPOLATION:`);
           this.seoService.setDescription($localize`:@@meta.description.bitcoin.address:See mempool transactions, confirmed transactions, balance, and more for ${this.stateService.network==='liquid'||this.stateService.network==='liquidtestnet'?'Liquid':'Bitcoin'}${seoDescriptionNetwork(this.stateService.network)} address ${this.addressString}:INTERPOLATION:.`);
 
           this.addressTypeInfo = new AddressTypeInfo(this.stateService.network || 'mainnet', this.addressString);
@@ -255,7 +266,9 @@ export class AddressComponent implements OnInit, OnDestroy {
           )
           .pipe(
             switchMap(() => (
-              this.addressString.match(/04[a-fA-F0-9]{128}|(02|03)[a-fA-F0-9]{64}/)
+              this.isScriptHashRoute
+              ? this.electrsApiService.getScriptHashAddress$(this.addressString)
+              : this.addressString.match(/04[a-fA-F0-9]{128}|(02|03)[a-fA-F0-9]{64}/)
               ? this.electrsApiService.getPubKeyAddress$(this.addressString)
               : this.electrsApiService.getAddress$(this.addressString)
             ).pipe(
@@ -291,10 +304,14 @@ export class AddressComponent implements OnInit, OnDestroy {
           this.isLoadingTransactions = true;
           const utxoCount = this.chainStats.utxos + this.mempoolStats.utxos;
           return forkJoin([
-            address.is_pubkey
+            address.is_scripthash
+              ? this.electrsApiService.getScriptHashTransactionsByHash$(address.address)
+              : address.is_pubkey
               ? this.electrsApiService.getScriptHashTransactions$((address.address.length === 66 ? '21' : '41') + address.address + 'ac')
               : this.electrsApiService.getAddressTransactions$(address.address),
-            (utxoCount > 2 && utxoCount <= 500 ? (address.is_pubkey
+            (utxoCount > 2 && utxoCount <= 500 ? (address.is_scripthash
+              ? this.electrsApiService.getScriptHashUtxosByHash$(address.address)
+              : address.is_pubkey
               ? this.electrsApiService.getScriptHashUtxos$((address.address.length === 66 ? '21' : '41') + address.address + 'ac')
               : this.electrsApiService.getAddressUtxos$(address.address)) : of(null)).pipe(
                 catchError(() => {
@@ -342,6 +359,15 @@ export class AddressComponent implements OnInit, OnDestroy {
           this.tempTransactions[this.timeTxIndexes[index]].firstSeen = time;
         });
         this.resetStripHistory();
+        if (this.address.is_scripthash) {
+          this.scriptOutput ??= this.findScriptOutput(this.tempTransactions, this.address.address);
+          if (this.scriptOutput) {
+            this.addressTypeInfo.processOutput(this.scriptOutput);
+          }
+          this.scriptScheme = postQuantumScheme(this.scriptOutput?.scriptpubkey);
+          // recounted on every load, including the re-fetch after a reconnect
+          this.pqbFundedCount = this.scriptScheme === 'pqb' ? this.address.chain_stats.funded_txo_count + this.address.mempool_stats.funded_txo_count : 0;
+        }
         this.transactions = this.tempTransactions;
         this.sortTransactions();
         if (this.transactions.length === (this.mempoolStats.tx_count + this.chainStats.tx_count)) {
@@ -534,7 +560,7 @@ export class AddressComponent implements OnInit, OnDestroy {
 
   private updateBlockGroups(): void {
     const isLiquid = this.network === 'liquid' || this.network === 'liquidtestnet';
-    this.blockGroups = this.address ? buildAddressBlockGroups(this.transactions, [this.address.address], this.fullyLoaded, isLiquid) : [];
+    this.blockGroups = this.address ? buildAddressBlockGroups(this.transactions, [this.addressKey], this.fullyLoaded, isLiquid) : [];
     this.blockGroupStarts = new Map(this.blockGroups.map(group => [group.firstTxid, group]));
 
     const listTxids = new Set(this.transactions?.map(tx => tx.txid));
@@ -542,7 +568,7 @@ export class AddressComponent implements OnInit, OnDestroy {
       ? [...(this.transactions ?? []), ...this.stripHistory.filter(tx => !listTxids.has(tx.txid))].sort(compareAddressTransactions)
       : this.transactions;
     const stripFullyLoaded = this.fullyLoaded || this.stripHistoryDone;
-    this.stripGroups = this.address ? buildAddressBlockGroups(stripTransactions, [this.address.address], stripFullyLoaded, isLiquid) : [];
+    this.stripGroups = this.address ? buildAddressBlockGroups(stripTransactions, [this.addressKey], stripFullyLoaded, isLiquid) : [];
     const pendingGroup = this.stripGroups.find(group => !group.status.confirmed);
     if (pendingGroup && this.mempoolStats) {
       pendingGroup.count = this.mempoolStats.tx_count;
@@ -590,7 +616,9 @@ export class AddressComponent implements OnInit, OnDestroy {
     }
     const address = this.address;
     this.isLoadingStripHistory = true;
-    this.stripHistorySubscription = (address.is_pubkey
+    this.stripHistorySubscription = (address.is_scripthash
+      ? this.electrsApiService.getScriptHashTransactionsChainByHash$(address.address, this.stripHistoryCursor)
+      : address.is_pubkey
       ? this.electrsApiService.getScriptHashTransactionsChain$((address.address.length === 66 ? '21' : '41') + address.address + 'ac', this.stripHistoryCursor)
       : this.electrsApiService.getAddressTransactionsChain$(address.address, this.stripHistoryCursor))
       .subscribe({
@@ -672,7 +700,9 @@ export class AddressComponent implements OnInit, OnDestroy {
     }
     this.isLoadingTransactions = true;
     this.retryLoadMore = false;
-    (this.address.is_pubkey
+    (this.address.is_scripthash
+    ? this.electrsApiService.getScriptHashTransactionsByHash$(this.address.address, this.lastTransactionTxId)
+    : this.address.is_pubkey
     ? this.electrsApiService.getScriptHashTransactions$((this.address.address.length === 66 ? '21' : '41') + this.address.address + 'ac', this.lastTransactionTxId)
     : this.electrsApiService.getAddressTransactions$(this.address.address, this.lastTransactionTxId))
       .subscribe((transactions: Transaction[]) => {
@@ -712,6 +742,23 @@ export class AddressComponent implements OnInit, OnDestroy {
   updateChainStats(): void {
     this.chainStats = new AddressStats(this.address.chain_stats, this.address.address);
     this.mempoolStats = new AddressStats(this.address.mempool_stats, this.address.address);
+  }
+
+  // On a script hash page, transactions are matched by the full script once it is known.
+  get addressKey(): string {
+    return this.scriptOutput?.scriptpubkey ?? this.address?.address;
+  }
+
+  // Every transaction in a script's history pays or spends it, so the first page has one of its outputs.
+  private findScriptOutput(transactions: Transaction[], hash: string): Vout | null {
+    for (const tx of transactions) {
+      for (const output of [...tx.vout, ...tx.vin.map(vin => vin.prevout)]) {
+        if (output && scriptHash(output.scriptpubkey) === hash) {
+          return output;
+        }
+      }
+    }
+    return null;
   }
 
   setBalancePeriod(period: 'all' | '1m'): boolean {
