@@ -2,6 +2,7 @@ import { AfterViewChecked, AfterViewInit, ChangeDetectionStrategy, ChangeDetecto
 import { Transaction } from '@interfaces/electrs.interface';
 import { StorageService } from '@app/services/storage.service';
 import { BudgetExceeded, buildProgram, HASH_OPS, isHandover, OP_ELSE, OP_ENDIF, OP_IF, OP_NOTIF, OpCategory, OPCODES, pushLabels, ScriptOp, ScriptProgram, ScriptSection, ScriptVM, Step, withinBudget } from '@app/shared/script-vm';
+import { TxSigChecker } from '@app/shared/sighash';
 import { HEX_CHARS_PER_BYTE, HEX_EMPTY_LABEL, HEX_GAP, layoutHexSection, Segment } from '@components/script-debugger/hex-layout';
 
 interface Block {
@@ -380,7 +381,7 @@ export class ScriptDebuggerComponent implements OnChanges, AfterViewInit, AfterV
     this.tooLarge = !!program && !withinBudget(program);
     if (program && !this.tooLarge) {
       try {
-        allSteps = new ScriptVM().run(program);
+        allSteps = new ScriptVM().run(program, new TxSigChecker(this.tx, this.vinIndex));
       } catch (e) {
         if (!(e instanceof BudgetExceeded)) {
           throw e;
@@ -592,7 +593,7 @@ export class ScriptDebuggerComponent implements OnChanges, AfterViewInit, AfterV
       tooltip = { title: $localize`:@@script-debugger.witness-item:Witness item`, label: op.label, hex: op.data };
     } else {
       tooltip = { title: OPCODES[op.code].name, label: op.label, text: OPCODES[op.code].description, hex: op.data || undefined };
-      if (OPCODES[op.code].sigUnverified) {
+      if (step.sigAssumed) {
         tooltip.note = $localize`:@@script-debugger.sig-not-verified:Not verified: any non-empty signature passes.`;
       }
     }
