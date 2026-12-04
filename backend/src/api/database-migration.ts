@@ -1285,10 +1285,10 @@ class DatabaseMigration {
     }
 
     // version flag_values rows and reindex Goggles flags from the first known post-quantum transaction
-    // (mainnet 945090: QSB, testnet4 161350: PQB)
+    // (mainnet 938265: Binohash PoC, testnet4 161350: PQB)
     if (databaseSchemaVersion < 116) {
       await this.$executeQuery('ALTER TABLE `flag_values` ADD version INT NOT NULL DEFAULT 1');
-      const firstPostQuantumHeight = { mainnet: 945090, testnet4: 161350 }[config.MEMPOOL.NETWORK];
+      const firstPostQuantumHeight = { mainnet: 938265, testnet4: 161350 }[config.MEMPOOL.NETWORK];
       if (firstPostQuantumHeight) {
         await this.$executeQuery(`UPDATE blocks_summaries SET version = 0 WHERE height >= ${firstPostQuantumHeight};`);
         for (const preset of INDEXING_PRESETS) {
