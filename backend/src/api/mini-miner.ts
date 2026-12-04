@@ -146,7 +146,7 @@ export function expandRelativesGraph(mempool: { [txid: string]: MempoolTransacti
         continue;
       }
       let ancestorTx = ancestors.get(relativeTxid);
-      if (!ancestorTx && relativeTxid in mempool) {
+      if (!ancestorTx && Object.prototype.hasOwnProperty.call(mempool, relativeTxid)) {
         const mempoolTx = mempool[relativeTxid];
         ancestorTx = convertToGraphTx(mempoolTx, spendMap);
         converted.add(relativeTxid);

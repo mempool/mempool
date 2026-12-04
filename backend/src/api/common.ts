@@ -1084,7 +1084,7 @@ export class Common {
   }
 
   static getTransactionFromRequest(req: Request, form: boolean): string {
-    const rawTx: any = typeof req.body === 'object' && form
+    const rawTx: any = req.body && typeof req.body === 'object' && form
       ? Object.values(req.body)[0] as any
       : req.body;
     if (typeof rawTx !== 'string') {

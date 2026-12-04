@@ -440,7 +440,7 @@ class PricesRepository {
       };
 
       if (currency) {
-        if (!latestPrice[currency]) {
+        if (typeof currency !== 'string' || (!MAIN_CURRENCIES.includes(currency) && !ADDITIONAL_CURRENCIES.includes(currency)) || !latestPrice[currency]) {
           return null;
         }
         const filteredRates = rates.map((rate: any) => {
@@ -539,7 +539,7 @@ class PricesRepository {
       };
 
       if (currency) {
-        if (!latestPrice[currency]) {
+        if (typeof currency !== 'string' || (!MAIN_CURRENCIES.includes(currency) && !ADDITIONAL_CURRENCIES.includes(currency)) || !latestPrice[currency]) {
           return null;
         }
         const filteredRates = rates.map((rate: any) => {

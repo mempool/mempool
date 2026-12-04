@@ -1275,13 +1275,22 @@ class BitcoinRoutes {
   private async $getPrevouts(req: Request, res: Response) {
     try {
       const outpoints = req.body;
-      if (!Array.isArray(outpoints) || outpoints.some((item) => !/^[a-fA-F0-9]{64}$/.test(item.txid) || typeof item.vout !== 'number')) {
+      if (!Array.isArray(outpoints)) {
         handleError(req, res, 400, 'Invalid outpoints format');
         return;
       }
 
       if (outpoints.length > 100) {
         handleError(req, res, 400, 'Too many outpoints requested');
+        return;
+      }
+
+      if (outpoints.some((item) =>
+        !item || typeof item !== 'object' ||
+        typeof item.txid !== 'string' || !TXID_REGEX.test(item.txid) ||
+        !Number.isInteger(item.vout) || item.vout < 0
+      )) {
+        handleError(req, res, 400, 'Invalid outpoints format');
         return;
       }
 
@@ -1333,15 +1342,7 @@ class BitcoinRoutes {
     try {
       const transactions = req.body;
 
-      if (!Array.isArray(transactions) || transactions.some(tx =>
-        !tx || typeof tx !== 'object' ||
-        !/^[a-fA-F0-9]{64}$/.test(tx.txid) ||
-        typeof tx.weight !== 'number' ||
-        typeof tx.sigops !== 'number' ||
-        typeof tx.fee !== 'number' ||
-        !Array.isArray(tx.vin) ||
-        !Array.isArray(tx.vout)
-      )) {
+      if (!Array.isArray(transactions) || transactions.length === 0) {
         handleError(req, res, 400, 'Invalid transactions format');
         return;
       }
@@ -1351,12 +1352,34 @@ class BitcoinRoutes {
         return;
       }
 
-      if (transactions[0].vin.length + transactions[0].vout.length > 2500) {
+      const tx = transactions[0];
+      if (
+        !tx || typeof tx !== 'object' ||
+        typeof tx.txid !== 'string' || !TXID_REGEX.test(tx.txid) ||
+        typeof tx.weight !== 'number' || !Number.isFinite(tx.weight) || tx.weight <= 0 ||
+        typeof tx.sigops !== 'number' || !Number.isFinite(tx.sigops) || tx.sigops < 0 ||
+        typeof tx.fee !== 'number' || !Number.isFinite(tx.fee) ||
+        !Array.isArray(tx.vin) ||
+        !Array.isArray(tx.vout)
+      ) {
+        handleError(req, res, 400, 'Invalid transactions format');
+        return;
+      }
+
+      if (tx.vin.length + tx.vout.length > 2500) {
         handleError(req, res, 400, 'Too many inputs and outputs');
         return;
       }
 
-      const cpfpInfo = calculateMempoolTxCpfp(transactions[0], mempool.getMempool(), true);
+      if (tx.vin.some(vin =>
+        !vin || typeof vin !== 'object' ||
+        (vin.txid !== undefined && (typeof vin.txid !== 'string' || !TXID_REGEX.test(vin.txid) || vin.txid === tx.txid))
+      )) {
+        handleError(req, res, 400, 'Invalid transactions format');
+        return;
+      }
+
+      const cpfpInfo = calculateMempoolTxCpfp(tx, mempool.getMempool(), true);
       res.json([cpfpInfo]);
 
     } catch (e) {

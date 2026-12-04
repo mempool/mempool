@@ -149,6 +149,9 @@ class WebsocketHandler {
             }
 
             const parsedMessage: WebsocketResponse = JSON.parse(message as any);
+            if (!parsedMessage || typeof parsedMessage !== 'object' || Array.isArray(parsedMessage)) {
+              return;
+            }
             const response = {};
 
             const wantNow = {};
@@ -185,7 +188,7 @@ class WebsocketHandler {
             }
 
             if (parsedMessage && parsedMessage['track-tx']) {
-              if (/^[a-fA-F0-9]{64}$/.test(parsedMessage['track-tx'])) {
+              if (typeof parsedMessage['track-tx'] === 'string' && /^[a-fA-F0-9]{64}$/.test(parsedMessage['track-tx'])) {
                 client['track-tx'] = parsedMessage['track-tx'];
                 const trackTxid = client['track-tx'];
                 // Client is telling the transaction wasn't found
@@ -252,7 +255,7 @@ class WebsocketHandler {
                   return;
                 }
                 for (const txid of parsedMessage['track-txs']) {
-                  if (/^[a-fA-F0-9]{64}$/.test(txid)) {
+                  if (typeof txid === 'string' && /^[a-fA-F0-9]{64}$/.test(txid)) {
                     txids.push(txid);
                   }
                 }
@@ -335,7 +338,7 @@ class WebsocketHandler {
             if (parsedMessage && parsedMessage['track-scriptpubkeys'] && Array.isArray(parsedMessage['track-scriptpubkeys'])) {
               const spks: string[] = [];
               for (const spk of parsedMessage['track-scriptpubkeys']) {
-                if (/^[a-fA-F0-9]+$/.test(spk)) {
+                if (typeof spk === 'string' && /^[a-fA-F0-9]+$/.test(spk)) {
                   spks.push(spk.toLowerCase());
                 }
               }
@@ -360,7 +363,7 @@ class WebsocketHandler {
             }
 
             if (parsedMessage && parsedMessage['track-asset']) {
-              if (/^[a-fA-F0-9]{64}$/.test(parsedMessage['track-asset'])) {
+              if (typeof parsedMessage['track-asset'] === 'string' && /^[a-fA-F0-9]{64}$/.test(parsedMessage['track-asset'])) {
                 client['track-asset'] = parsedMessage['track-asset'];
               } else {
                 client['track-asset'] = null;
@@ -1403,6 +1406,9 @@ class WebsocketHandler {
   //  - lowercase scriptpubkey for P2PK
   // or false if invalid
   private testAddress(address): string | false {
+    if (typeof address !== 'string') {
+      return false;
+    }
     if (/^([a-km-zA-HJ-NP-Z1-9]{26,35}|[a-km-zA-HJ-NP-Z1-9]{80}|[a-z]{2,5}1[ac-hj-np-z02-9]{8,100}|[A-Z]{2,5}1[AC-HJ-NP-Z02-9]{8,100}|04[a-fA-F0-9]{128}|(02|03)[a-fA-F0-9]{64})$/.test(address)) {
       if (/^[A-Z]{2,5}1[AC-HJ-NP-Z02-9]{8,100}|04[a-fA-F0-9]{128}|(02|03)[a-fA-F0-9]{64}$/.test(address)) {
         address = address.toLowerCase();

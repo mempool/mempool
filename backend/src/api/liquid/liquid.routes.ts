@@ -278,8 +278,8 @@ class LiquidRoutes {
         handleError(req, res, 400, 'Prices are not available on testnets.');
         return;
       }
-      const timestamp = parseInt(req.query.timestamp as string, 10) || 0;
-      const currency = req.query.currency as string;
+      const timestamp = typeof req.query.timestamp === 'string' ? (parseInt(req.query.timestamp, 10) || 0) : 0;
+      const currency = typeof req.query.currency === 'string' ? req.query.currency : undefined;
 
       let response;
       if (timestamp && currency) {

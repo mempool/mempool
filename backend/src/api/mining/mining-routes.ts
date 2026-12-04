@@ -58,8 +58,8 @@ class MiningRoutes {
         handleError(req, res, 400, 'Prices are not available on testnets.');
         return;
       }
-      const timestamp = parseInt(req.query.timestamp as string, 10) || 0;
-      const currency = req.query.currency as string;
+      const timestamp = typeof req.query.timestamp === 'string' ? (parseInt(req.query.timestamp, 10) || 0) : 0;
+      const currency = typeof req.query.currency === 'string' ? req.query.currency : undefined;
 
       let response;
       if (timestamp && currency) {
@@ -460,7 +460,12 @@ class MiningRoutes {
         handleError(req, res, 400, 'Acceleration data is not available.');
         return;
       }
-      res.status(200).send(await AccelerationRepository.$getAccelerationTotals(<string>req.query.pool, <string>req.query.interval));
+      if ((req.query.pool !== undefined && typeof req.query.pool !== 'string') ||
+          (req.query.interval !== undefined && typeof req.query.interval !== 'string')) {
+        handleError(req, res, 400, 'Invalid query parameters');
+        return;
+      }
+      res.status(200).send(await AccelerationRepository.$getAccelerationTotals(req.query.pool ?? null, req.query.interval ?? null));
     } catch (e) {
       handleError(req, res, 500, 'Failed to get acceleration totals');
     }

@@ -78,8 +78,8 @@ class BitcoinBackendRoutes {
   }
 
   private async $decodeRawTransaction(req: Request, res: Response): Promise<void> {
-    const rawTx = req.body.rawTx;
     try {
+      const rawTx = req.body?.rawTx;
       if (typeof(rawTx) !== 'string' || !RAW_TX_REGEX.test(rawTx)) {
         res.status(400).send(`invalid param rawTx. must be a string of hexadecimal characters`);
         return;
@@ -108,7 +108,7 @@ class BitcoinBackendRoutes {
         return;
       }
       const verboseNumber = parseInt(verbose, 10);
-      if (typeof(verboseNumber) !== 'number') {
+      if (Number.isNaN(verboseNumber)) {
         res.status(400).send(`invalid param verbose. must be a valid integer`);
         return;
       }
@@ -125,8 +125,8 @@ class BitcoinBackendRoutes {
   }
 
   private async $sendRawTransaction(req: Request, res: Response): Promise<void> {
-    const rawTx = req.body.rawTx;
     try {
+      const rawTx = req.body?.rawTx;
       if (typeof(rawTx) !== 'string' || !RAW_TX_REGEX.test(rawTx)) {
         res.status(400).send(`invalid param rawTx. must be a string of hexadecimal characters`);
         return;
@@ -143,8 +143,8 @@ class BitcoinBackendRoutes {
   }
 
   private async $testMempoolAccept(req: Request, res: Response): Promise<void> {
-    const rawTxs = req.body.rawTxs;
     try {
+      const rawTxs = req.body?.rawTxs;
       if (typeof(rawTxs) !== 'object' || !Array.isArray(rawTxs) || rawTxs.some((tx) => typeof(tx) !== 'string' || !RAW_TX_REGEX.test(tx))) {
         res.status(400).send(`invalid param rawTxs. must be an array of strings of hexadecimal characters`);
         return;
@@ -197,7 +197,7 @@ class BitcoinBackendRoutes {
         return;
       }
       const verbosityNumber = parseInt(verbosity, 10);
-      if (typeof(verbosityNumber) !== 'number') {
+      if (Number.isNaN(verbosityNumber)) {
         res.status(400).send(`invalid param verbosity. must be a valid integer`);
         return;
       }
@@ -221,7 +221,7 @@ class BitcoinBackendRoutes {
         return;
       }
       const blockHeightNumber = parseInt(blockHeight, 10);
-      if (typeof(blockHeightNumber) !== 'number') {
+      if (Number.isNaN(blockHeightNumber)) {
         res.status(400).send(`invalid param blockHeight. must be a valid integer`);
         return;
       }
