@@ -15,7 +15,7 @@ import { AddressInformation } from '@interfaces/node-api.interface';
 import { AddressTypeInfo } from '@app/shared/address-utils';
 import { AddressBlockGroup, buildAddressBlockGroups } from '@components/address-blocks/address-blocks.utils';
 import { extractTapLeaves, fillTapTree, convertTextToBuffer, PsbtKeyValue } from '@app/shared/transaction.utils';
-import { isPqbScheme, PostQuantumScheme, postQuantumScheme, scriptHash } from '@app/shared/script.utils';
+import { PostQuantumScheme, postQuantumScheme, scriptHash } from '@app/shared/script.utils';
 
 class AddressStats implements ChainStats {
   address: string;
@@ -797,7 +797,7 @@ export class AddressComponent implements OnInit, OnDestroy {
   }
 
   get pqbFundedCount(): number {
-    if (!isPqbScheme(this.scriptScheme) || !this.chainStats || !this.mempoolStats) {
+    if (this.scriptScheme !== 'pqb-v1' || !this.chainStats || !this.mempoolStats) {
       return 0;
     }
     return this.chainStats.funded_txo_count + this.mempoolStats.funded_txo_count;

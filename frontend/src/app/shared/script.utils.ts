@@ -453,10 +453,6 @@ export function isPqbV1Script(hex: string | undefined): boolean {
   return maskedPqbSha256(hexToBytes(hex)) === PQB_V1_MASKED_SHA256;
 }
 
-export function isPqbScheme(scheme: PostQuantumScheme | undefined): boolean {
-  return scheme === 'pqb-v1' || scheme === 'pqb';
-}
-
 function analyzeBinohashOps(bytes: Uint8Array, ops: ParsedScriptOp[]): BinohashAnalysis | null {
   // 1. Nonce pools: runs of minimal DER dummy signatures (may interleave with 20-byte commitments or OP_1)
   const pools: BinohashPoolSpan[] = [];
