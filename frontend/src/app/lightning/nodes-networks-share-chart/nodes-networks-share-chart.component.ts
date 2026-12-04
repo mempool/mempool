@@ -117,9 +117,7 @@ export class NodesNetworksShareChartComponent implements OnInit, OnDestroy {
     );
 
     // Unknown is not part of the diagram, so it starts unselected
-    // getValue() returns '' when storage is unavailable (and in SSR)
-    const storedLegend = this.storageService.getValue(LEGEND_STORAGE_KEY);
-    this.legendSelected = (storedLegend && JSON.parse(storedLegend)) || {
+    this.legendSelected = this.parseStoredLegend() ?? {
       [this.names.clearnet]: true,
       [this.names.clearnetDarknet]: true,
       [this.names.darknet]: true,
@@ -311,6 +309,7 @@ export class NodesNetworksShareChartComponent implements OnInit, OnDestroy {
           align: 'left',
         },
         borderColor: '#000',
+        confine: true,
         formatter: (params): string => {
           const region = this.regions[params.seriesIndex];
           let tooltip = `<b style="color: white; margin-left: 2px">${this.names[region]}</b><br>`;
@@ -328,6 +327,21 @@ export class NodesNetworksShareChartComponent implements OnInit, OnDestroy {
       },
       series: this.regions.map(regionSeries),
     };
+  }
+
+  // getValue() returns '' when storage is unavailable (and in SSR); a corrupt or unexpected
+  // saved value falls back to the default legend instead of breaking the page
+  private parseStoredLegend(): Record<string, boolean> | null {
+    try {
+      const legend = JSON.parse(
+        this.storageService.getValue(LEGEND_STORAGE_KEY) || 'null'
+      );
+      return legend && typeof legend === 'object' && !Array.isArray(legend)
+        ? legend
+        : null;
+    } catch {
+      return null;
+    }
   }
 
   onChartInit(ec): void {

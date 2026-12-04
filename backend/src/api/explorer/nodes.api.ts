@@ -10,6 +10,8 @@ import { isIP } from 'net';
 class NodesApi {
   private ispRankingCache: { data: any, expiresAt: number } | null = null;
   private ispRankingQuery: Promise<any> | null = null;
+  private networksShareCache: { data: any, expiresAt: number } | null = null;
+  private networksShareQuery: Promise<any> | null = null;
 
   public async $getWorldNodes(): Promise<any> {
     try {
@@ -561,6 +563,33 @@ class NodesApi {
   }
 
   public async $getNodesNetworksShare(): Promise<any> {
+    if (this.networksShareCache && Date.now() < this.networksShareCache.expiresAt) {
+      return this.networksShareCache.data;
+    }
+    if (!this.networksShareQuery) {
+      const query: Promise<unknown> = this.$queryNodesNetworksShare()
+        .then((data) => {
+          if (this.networksShareQuery === query) {
+            this.networksShareCache = { data, expiresAt: Date.now() + 1000 * config.LIGHTNING.GRAPH_REFRESH_INTERVAL };
+          }
+          return data;
+        })
+        .finally(() => {
+          if (this.networksShareQuery === query) {
+            this.networksShareQuery = null;
+          }
+        });
+      this.networksShareQuery = query;
+    }
+    return this.networksShareQuery;
+  }
+
+  public invalidateNodesNetworksShare(): void {
+    this.networksShareCache = null;
+    this.networksShareQuery = null;
+  }
+
+  private async $queryNodesNetworksShare(): Promise<any> {
     try {
       // nodes.channels/capacity are only refreshed for nodes that still have channels, so aggregate live channels instead
       const [nodes]: any[] = await DB.query(`
@@ -607,7 +636,9 @@ class NodesApi {
   // nodes.sockets holds "host:port" for both lnd and cln, so read the host itself instead of
   // Common.findSocketNetwork(), which expects a "type://" prefix with cln. cjdns uses fc00::/8.
   private getSocketNetworkType(socket: string): 'clearnet' | 'darknet' | null {
-    const host = socket.trim().replace(/:\d+$/, '').replace(/^\[(.*)\]$/, '$1');
+    const address = socket.trim();
+    // A bare IPv6 address ends in ":<hex>", which would read as a port
+    const host = isIP(address) ? address : address.replace(/:\d+$/, '').replace(/^\[(.*)\]$/, '$1');
     if (/\.(onion|i2p)$/i.test(host) || (isIP(host) === 6 && /^fc[0-9a-f]{2}:/i.test(host))) {
       return 'darknet';
     }
