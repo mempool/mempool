@@ -12,7 +12,7 @@ import AccelerationRepository from '../../repositories/AccelerationRepository';
 import accelerationApi from '../services/acceleration';
 import { handleError } from '../../utils/api';
 
-const HEIGHT_REGEX = /^\d+$/;
+const HEIGHT_REGEX = /^\d{1,10}$/;
 const TXID_REGEX = /^[a-f0-9]{64}$/i;
 const POOL_SLUG_REGEX = /^[a-z0-9-]+$/;
 
