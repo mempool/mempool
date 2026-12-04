@@ -221,7 +221,7 @@ describe('Mainnet', () => {
         const scriptHash = '94ff13a690e817e765afdce95739ed280166b924c229ddc654df8d98c6cc64fe';
         cy.visit(`/scripthash/${scriptHash}`);
         cy.waitForSkeletonGone();
-        cy.get('.address-table app-address-labels').should('contain.text', 'PQB');
+        cy.get('.address-table app-address-labels').should('contain.text', 'PQB v1');
         cy.get('.qrSpan').should('not.exist');
         cy.get('[data-cy="tx-0"] .table-tx-vin .highlight').its('length').should('equal', 1);
         cy.get('[data-cy="tx-1"] .table-tx-vout .highlight').its('length').should('equal', 1);

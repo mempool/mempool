@@ -30,6 +30,9 @@ export class AddressLabelsComponent implements OnChanges {
   }
 
   ngOnChanges() {
+    this.label = undefined;
+    this.tooltip = undefined;
+    this.faq = undefined;
     if (this.channel) {
       this.handleChannel();
     } else if (this.address) {

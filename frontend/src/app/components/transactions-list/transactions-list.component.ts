@@ -19,7 +19,7 @@ import { ADDRESS_SIMILARITY_THRESHOLD, AddressMatch, AddressSimilarity, AddressT
 import { processInputSignatures, Sighash, SigInfo, SighashLabels, parseTaproot } from '@app/shared/transaction.utils';
 import { ActivatedRoute } from '@angular/router';
 import { SighashFlag } from '@app/shared/transaction.utils';
-import { postQuantumScheme, pqbLockMarkers, pqbUnlockItems, pqbUnlockMarkers, scriptHash } from '@app/shared/script.utils';
+import { extractInputWitnessScriptHex, extractLastPushHex, postQuantumLockMarkers, postQuantumScheme, pqbUnlockItems, pqbUnlockMarkers, scriptHash } from '@app/shared/script.utils';
 
 @Component({
   selector: 'app-transactions-list',
@@ -80,7 +80,6 @@ export class TransactionsListComponent implements OnInit, OnChanges, OnDestroy {
   selectedSig: { txIndex: number, vindex: number, sig: SigInfo } | null = null;
   sigHighlights: { vin: boolean[], vout: boolean[] } = { vin: [], vout: [] };
   sighashLabels = SighashLabels;
-  pqbLockMarkers = pqbLockMarkers();
   pqbUnlockMarkers = pqbUnlockMarkers();
 
   signaturesPreference: SignaturesMode = null;
@@ -266,12 +265,23 @@ export class TransactionsListComponent implements OnInit, OnChanges, OnDestroy {
         }
 
         for (const vout of [...tx.vout, ...tx.vin.map(vin => vin.prevout).filter(prevout => prevout)]) {
-          vout.postQuantumScheme ??= postQuantumScheme(vout.scriptpubkey);
-          vout.postQuantumScriptHash ??= vout.postQuantumScheme && scriptHash(vout.scriptpubkey);
+          if (vout.scriptpubkey_type !== 'op_return') {
+            vout.postQuantumScheme ??= postQuantumScheme(vout.scriptpubkey);
+            vout.postQuantumScriptHash ??= vout.postQuantumScheme && scriptHash(vout.scriptpubkey);
+            if (vout.postQuantumScheme && vout.postQuantumMarkers === undefined) {
+              vout.postQuantumMarkers = postQuantumLockMarkers(vout.scriptpubkey);
+            }
+          }
         }
         for (const vin of tx.vin) {
-          if (vin.prevout?.postQuantumScheme === 'pqb') {
+          if (vin.prevout?.postQuantumScheme === 'pqb-v1') {
             vin.pqbUnlock = !!pqbUnlockItems(vin.scriptsig_asm);
+          }
+          if (vin.inner_witnessscript_asm && vin.postQuantumWitnessMarkers === undefined) {
+            vin.postQuantumWitnessMarkers = postQuantumLockMarkers(extractInputWitnessScriptHex(vin));
+          }
+          if (vin.inner_redeemscript_asm && vin.postQuantumRedeemMarkers === undefined) {
+            vin.postQuantumRedeemMarkers = postQuantumLockMarkers(extractLastPushHex(vin.scriptsig));
           }
         }
 

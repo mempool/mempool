@@ -1,6 +1,7 @@
 import { Price } from '@app/services/price.service';
 import { IChannel } from '@interfaces/node-api.interface';
 import { ParsedTaproot } from '../shared/transaction.utils';
+import { PostQuantumScheme } from '../shared/script.utils';
 
 export interface Transaction {
   txid: string;
@@ -79,8 +80,10 @@ export interface Vin {
   lazy?: boolean;
   // Ord
   isInscription?: boolean;
-  // PQB
+  // post-quantum locks
   pqbUnlock?: boolean;
+  postQuantumWitnessMarkers?: Record<number, string> | null;
+  postQuantumRedeemMarkers?: Record<number, string> | null;
   // temporary field for extracted raw simplicity scripts
   inner_simplicityscript?: string;
   // parsed taproot info
@@ -112,8 +115,9 @@ export interface Vout {
   // Ord
   isRunestone?: boolean;
   // post-quantum locks
-  postQuantumScheme?: 'pqb' | 'qsb';
+  postQuantumScheme?: PostQuantumScheme;
   postQuantumScriptHash?: string;
+  postQuantumMarkers?: Record<number, string> | null;
 }
 
 interface Pegout {

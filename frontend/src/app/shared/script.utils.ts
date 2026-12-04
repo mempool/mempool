@@ -163,6 +163,8 @@ export interface ScriptTemplate {
   faq?: string;
 }
 
+export type PostQuantumScheme = 'pqb-v1' | 'pqb' | 'qsb' | 'binohash' | 'pqsb';
+
 export const ScriptTemplates: { [type: string]: (...args: any) => ScriptTemplate } = {
   liquid_peg_out: () => ({ type: 'liquid_peg_out', label: 'Liquid Peg Out' }),
   liquid_peg_out_emergency: () => ({ type: 'liquid_peg_out_emergency', label: 'Emergency Liquid Peg Out' }),
@@ -175,8 +177,11 @@ export const ScriptTemplates: { [type: string]: (...args: any) => ScriptTemplate
   ln_anchor_swept: () => ({ type: 'ln_anchor_swept', label: 'Swept Lightning Anchor' }),
   multisig: (m: number, n: number) => ({ type: 'multisig', m, n, label: $localize`:@@address-label.multisig:Multisig ${m}:multisigM: of ${n}:multisigN:` }),
   anchor: () => ({ type: 'anchor', label: 'anchor' }),
-  pqb: () => ({ type: 'pqb', label: 'PQB', tooltip: $localize`:@@pqb.tooltip:Post-Quantum Bitcoin lock (PQB v1)`, faq: 'what-is-a-post-quantum-output' }),
+  'pqb-v1': () => ({ type: 'pqb-v1', label: 'PQB v1', tooltip: $localize`:@@pqb.tooltip:Post-Quantum Bitcoin lock (PQB v1)`, faq: 'what-is-a-post-quantum-output' }),
+  pqb: () => ({ type: 'pqb', label: 'PQB', tooltip: $localize`:@@pqb.family.tooltip:Post-Quantum Bitcoin lock (PQB)`, faq: 'what-is-a-post-quantum-output' }),
   qsb: () => ({ type: 'qsb', label: 'QSB', tooltip: $localize`:@@qsb.tooltip:Quantum-Safe Bitcoin lock (QSB)`, faq: 'what-is-a-post-quantum-output' }),
+  binohash: () => ({ type: 'binohash', label: 'Binohash', tooltip: $localize`:@@binohash.tooltip:Binohash post-quantum lock`, faq: 'what-is-a-post-quantum-output' }),
+  pqsb: () => ({ type: 'pqsb', label: 'PQSB', tooltip: $localize`:@@pqsb.tooltip:Practical Quantum Safe Bitcoin lock (PQSB)`, faq: 'what-is-a-post-quantum-output' }),
 };
 
 export class ScriptInfo {
@@ -217,7 +222,8 @@ export class ScriptInfo {
 
 /** parses an inner_witnessscript + witness stack, and detects named script types */
 export function detectScriptTemplate(type: ScriptType, script_asm: string, witness?: string[], script_hex?: string): ScriptTemplate | undefined {
-  const scheme = type === 'scriptpubkey' && postQuantumScheme(script_hex);
+  const scheme = (type === 'scriptpubkey' || type === 'inner_witnessscript' || type === 'inner_redeemscript')
+    && postQuantumScheme(script_hex);
   if (scheme) {
     return ScriptTemplates[scheme]();
   }
@@ -287,48 +293,429 @@ export function detectScriptTemplate(type: ScriptType, script_asm: string, witne
   return;
 }
 
-const PQB_MASKED_SHA256 = 'f298beb86ad45a0c210e52a93bd1cf45d145899af88d8909f06840a60024d99b';
+interface ParsedScriptOp {
+  op: number;
+  data: Uint8Array | null;
+}
 
-/** detects a fireblocks-labs/pqb v1 lock: a 4,696-byte script whose sha256, with every 20-byte push (the seed-derived hashes) zeroed, matches PQB v1 */
-export function isPqbScript(hex: string): boolean {
-  if (hex?.length !== 9392) {
-    return false;
-  }
-  const script = hexToBytes(hex);
+interface BinohashPoolSpan {
+  start: number;
+  end: number;
+  dummyCount: number;
+  hasInterleavedCommitments: boolean;
+}
+
+interface BinohashAnalysis {
+  variant: 'pqb-v1' | 'pqb-pre-v1' | 'pqb' | 'qsb' | 'poc' | 'unknown';
+  pools: BinohashPoolSpan[];
+  checkmultisigIndices: number[];
+}
+
+interface PqsbRoundMatch {
+  opIndex: number;
+  size: number;
+}
+
+const PQB_V1_MASKED_SHA256 = 'f298beb86ad45a0c210e52a93bd1cf45d145899af88d8909f06840a60024d99b';
+const PQB_VERSIONS: Record<string, 'pqb-v1' | 'pqb-pre-v1'> = {
+  [PQB_V1_MASKED_SHA256]: 'pqb-v1',
+  '865784170f34ad43f37fb9a7dbc6503dbec16acd9ad5c2d646a46bf1997aae69': 'pqb-pre-v1',
+  '3fac9df42fc765b3b3bc220a520c1a5657f1143f51893edba6a01bfc63c79112': 'pqb-pre-v1',
+};
+
+const BINOHASH_MIN_POOL = 50;
+const BINOHASH_MIN_COMMITMENTS = 8;
+const BINOHASH_DUMMY_MIN_BYTES = 9;
+const BINOHASH_DUMMY_MAX_BYTES = 12;
+const BINOHASH_PUZZLE_REACH = 3;
+const COMMITMENT_SIZE = 20;
+const PQSB_ROUND_LENGTH = 14;
+const PQSB_TAIL_RE = /78adabadad/i;
+const PQSB_MIN_STRUCTURAL_BYTES = 1000;
+const PQSB_MIN_PUSH20 = 20;
+
+const PQ_HASH_OPS = new Set<number>([
+  opcodes.OP_RIPEMD160,
+  opcodes.OP_SHA1,
+  opcodes.OP_SHA256,
+  opcodes.OP_HASH160,
+  opcodes.OP_HASH256,
+]);
+
+function parseScriptOps(bytes: Uint8Array): ParsedScriptOp[] {
+  const ops: ParsedScriptOp[] = [];
   let i = 0;
-  while (i < script.length) {
-    const op = script[i++];
-    if (op === 0 || op > 0x4e) {
+  while (i < bytes.length) {
+    const op = bytes[i++];
+    if (op > opcodes.OP_0 && op <= opcodes.OP_PUSHDATA4) {
+      let length = op;
+      if (op === opcodes.OP_PUSHDATA1) {
+        if (i + 1 > bytes.length) {
+          break;
+        }
+        length = bytes[i];
+        i += 1;
+      } else if (op === opcodes.OP_PUSHDATA2) {
+        if (i + 2 > bytes.length) {
+          break;
+        }
+        length = bytes[i] | (bytes[i + 1] << 8);
+        i += 2;
+      } else if (op === opcodes.OP_PUSHDATA4) {
+        if (i + 4 > bytes.length) {
+          break;
+        }
+        length = (bytes[i] | (bytes[i + 1] << 8) | (bytes[i + 2] << 16) | (bytes[i + 3] << 24)) >>> 0;
+        i += 4;
+      }
+      if (i + length > bytes.length) {
+        break;
+      }
+      ops.push({ op, data: bytes.subarray(i, i + length) });
+      i += length;
+    } else {
+      ops.push({ op, data: null });
+    }
+  }
+  return ops;
+}
+
+function smallScriptNumber(op: ParsedScriptOp | undefined, maxPushBytes: number): number | null {
+  if (!op) {
+    return null;
+  }
+  if (!op.data && op.op >= opcodes.OP_1 && op.op <= opcodes.OP_16) {
+    return op.op - opcodes.OP_1 + 1;
+  }
+  if (!op.data || op.data.length < 1 || op.data.length > maxPushBytes) {
+    return null;
+  }
+  let value = 0;
+  for (let i = 0; i < op.data.length; i++) {
+    value |= op.data[i] << (8 * i);
+  }
+  return value;
+}
+
+function isDummySignature(op: ParsedScriptOp): boolean {
+  const data = op.data;
+  return !!data
+    && data.length >= BINOHASH_DUMMY_MIN_BYTES
+    && data.length <= BINOHASH_DUMMY_MAX_BYTES
+    && data[0] === 0x30
+    && data[1] === data.length - 3
+    && data[2] === 0x02;
+}
+
+const isExactOp = (op: ParsedScriptOp | undefined, code: number): boolean => !!op && !op.data && op.op === code;
+
+function maskedPqbSha256(bytes: Uint8Array): string {
+  const masked = new Uint8Array(bytes);
+  let i = 0;
+  while (i < masked.length) {
+    const op = masked[i++];
+    if (op === 0 || op > opcodes.OP_PUSHDATA4) {
       continue;
     }
     let length = op;
-    if (op === 0x4c) {
-      length = script[i];
+    if (op === opcodes.OP_PUSHDATA1) {
+      if (i + 1 > masked.length) {
+        break;
+      }
+      length = masked[i];
       i += 1;
-    } else if (op === 0x4d) {
-      length = script[i] | (script[i + 1] << 8);
+    } else if (op === opcodes.OP_PUSHDATA2) {
+      if (i + 2 > masked.length) {
+        break;
+      }
+      length = masked[i] | (masked[i + 1] << 8);
       i += 2;
-    } else if (op === 0x4e) {
-      length = (script[i] | (script[i + 1] << 8) | (script[i + 2] << 16) | (script[i + 3] << 24)) >>> 0;
+    } else if (op === opcodes.OP_PUSHDATA4) {
+      if (i + 4 > masked.length) {
+        break;
+      }
+      length = (masked[i] | (masked[i + 1] << 8) | (masked[i + 2] << 16) | (masked[i + 3] << 24)) >>> 0;
       i += 4;
     }
-    if (length === 20) {
-      script.fill(0, i, i + 20);
+    if (length === COMMITMENT_SIZE) {
+      masked.fill(0, i, Math.min(i + COMMITMENT_SIZE, masked.length));
     }
     i += length;
   }
-  return bytesToHex(hash(script)) === PQB_MASKED_SHA256;
+  return bytesToHex(hash(masked));
 }
 
-// every lock built by StarkWare's QSB tool starts by pushing the same pinning signature, derived from the label 'qsb_pin_nonce'
-const QSB_PREFIX = '383035022100cd5d30548bce1250c3c711be4b9a92d2716a8942d44d60954bfc8cd784658fa9021046a0e8dfe7826f5522c56def38a8f75e01';
-
-/** the post-quantum lock scheme a script follows (fireblocks-labs/pqb v1 or StarkWare's QSB), if any */
-export function postQuantumScheme(hex: string): 'pqb' | 'qsb' | undefined {
-  if (hex?.startsWith(QSB_PREFIX)) {
-    return 'qsb';
+/** detects a fireblocks-labs/pqb v1 lock: a 4,696-byte script whose sha256, with every 20-byte push (the seed-derived hashes) zeroed, matches PQB v1 */
+export function isPqbV1Script(hex: string | undefined): boolean {
+  if (hex?.length !== 9392) {
+    return false;
   }
-  return isPqbScript(hex) ? 'pqb' : undefined;
+  return maskedPqbSha256(hexToBytes(hex)) === PQB_V1_MASKED_SHA256;
+}
+
+export function isPqbScheme(scheme: PostQuantumScheme | undefined): boolean {
+  return scheme === 'pqb-v1' || scheme === 'pqb';
+}
+
+function analyzeBinohashOps(bytes: Uint8Array, ops: ParsedScriptOp[]): BinohashAnalysis | null {
+  // 1. Nonce pools: runs of minimal DER dummy signatures (may interleave with 20-byte commitments or OP_1)
+  const pools: BinohashPoolSpan[] = [];
+  let runStart = -1;
+  let runEnd = -1;
+  let dummyCount = 0;
+  let hasInterleavedCommitments = false;
+  let sawCommitmentAfterDummy = false;
+
+  const flushRun = (): void => {
+    if (dummyCount >= BINOHASH_MIN_POOL / 2) {
+      pools.push({ start: runStart, end: runEnd, dummyCount, hasInterleavedCommitments });
+    }
+    runStart = -1;
+    runEnd = -1;
+    dummyCount = 0;
+    hasInterleavedCommitments = false;
+    sawCommitmentAfterDummy = false;
+  };
+
+  for (let i = 0; i < ops.length; i++) {
+    const op = ops[i];
+    if (isDummySignature(op)) {
+      if (runStart === -1) {
+        runStart = i;
+      }
+      if (sawCommitmentAfterDummy) {
+        hasInterleavedCommitments = true;
+      }
+      dummyCount++;
+      runEnd = i + 1;
+    } else if (op.data?.length === COMMITMENT_SIZE || isExactOp(op, opcodes.OP_1)) {
+      if (dummyCount > 0 && op.data?.length === COMMITMENT_SIZE) {
+        sawCommitmentAfterDummy = true;
+        runEnd = i + 1;
+      }
+    } else {
+      flushRun();
+    }
+  }
+  flushRun();
+
+  const poolTotal = pools.reduce((sum, pool) => sum + pool.dummyCount, 0);
+  if (poolTotal < BINOHASH_MIN_POOL) {
+    return null;
+  }
+
+  // 2. Digest rounds, 3. Hash commitments, 4. Puzzle
+  const checkmultisigIndices: number[] = [];
+  let commitments = 0;
+  let sha1Commitments = 0;
+  let hashToSig = false;
+  let sizePuzzle = false;
+
+  for (let i = 0; i < ops.length; i++) {
+    const op = ops[i];
+    if (isExactOp(op, opcodes.OP_CHECKMULTISIG) || isExactOp(op, opcodes.OP_CHECKMULTISIGVERIFY)) {
+      const count = smallScriptNumber(ops[i - 1], 1);
+      if (count !== null && count >= 2) {
+        checkmultisigIndices.push(i);
+      }
+    }
+    if (!op.data && PQ_HASH_OPS.has(op.op)) {
+      if (isExactOp(ops[i + 1], opcodes.OP_EQUALVERIFY)) {
+        commitments++;
+        if (op.op === opcodes.OP_SHA1) {
+          sha1Commitments++;
+        }
+      }
+      if (!hashToSig) {
+        for (let k = 1; k <= BINOHASH_PUZZLE_REACH && i + k < ops.length; k++) {
+          if (isExactOp(ops[i + k], opcodes.OP_CHECKSIG) || isExactOp(ops[i + k], opcodes.OP_CHECKSIGVERIFY)) {
+            hashToSig = true;
+            break;
+          }
+        }
+      }
+    }
+    if (!sizePuzzle && isExactOp(op, opcodes.OP_SIZE) && !!ops[i + 1]?.data && isExactOp(ops[i + 2], opcodes.OP_EQUALVERIFY)) {
+      sizePuzzle = true;
+    }
+  }
+
+  if (!checkmultisigIndices.length || commitments < BINOHASH_MIN_COMMITMENTS || !(hashToSig || sizePuzzle)) {
+    return null;
+  }
+
+  let variant: BinohashAnalysis['variant'] = 'unknown';
+  if (
+    ops[0]?.data
+    && isExactOp(ops[1], opcodes.OP_OVER)
+    && isExactOp(ops[2], opcodes.OP_CHECKSIGVERIFY)
+    && !ops[3]?.data && PQ_HASH_OPS.has(ops[3]?.op ?? -1)
+    && isExactOp(ops[4], opcodes.OP_SWAP)
+    && isExactOp(ops[5], opcodes.OP_CHECKSIGVERIFY)
+  ) {
+    variant = 'qsb';
+  } else if (isExactOp(ops[0], opcodes.OP_DEPTH) && isExactOp(ops[2], opcodes.OP_EQUALVERIFY)) {
+    if (hashToSig && sha1Commitments > 0) {
+      variant = PQB_VERSIONS[maskedPqbSha256(bytes)] ?? 'pqb';
+    } else if (sizePuzzle && !hashToSig) {
+      variant = 'poc';
+    }
+  }
+
+  return { variant, pools, checkmultisigIndices };
+}
+
+function findPqsbRounds(ops: ParsedScriptOp[]): PqsbRoundMatch[] {
+  const rounds: PqsbRoundMatch[] = [];
+  for (let i = 0; i + PQSB_ROUND_LENGTH <= ops.length;) {
+    const size = smallScriptNumber(ops[i + 7], 2);
+    if (
+      isExactOp(ops[i], opcodes.OP_OVER)
+      && smallScriptNumber(ops[i + 1], 2) !== null
+      && isExactOp(ops[i + 2], opcodes.OP_PICK)
+      && isExactOp(ops[i + 3], opcodes.OP_CHECKSIGVERIFY)
+      && smallScriptNumber(ops[i + 4], 2) !== null
+      && isExactOp(ops[i + 5], opcodes.OP_PICK)
+      && isExactOp(ops[i + 6], opcodes.OP_SIZE)
+      && size !== null
+      && isExactOp(ops[i + 8], opcodes.OP_EQUALVERIFY)
+      && isExactOp(ops[i + 9], opcodes.OP_OVER)
+      && isExactOp(ops[i + 10], opcodes.OP_CHECKSIGVERIFY)
+      && isExactOp(ops[i + 11], opcodes.OP_CODESEPARATOR)
+      && isExactOp(ops[i + 12], opcodes.OP_CHECKSIGVERIFY)
+      && isExactOp(ops[i + 13], opcodes.OP_CHECKSIGVERIFY)
+    ) {
+      rounds.push({ opIndex: i, size });
+      i += PQSB_ROUND_LENGTH;
+    } else {
+      i += 1;
+    }
+  }
+  return rounds;
+}
+
+function isStructuralPqsbOps(bytes: Uint8Array, ops: ParsedScriptOp[]): boolean {
+  if (bytes.length < PQSB_MIN_STRUCTURAL_BYTES) {
+    return false;
+  }
+  let push20Count = 0;
+  let hasCodeSeparator = false;
+  let hasSizeCheck = false;
+  let hasSigVerify = false;
+  for (let i = 0; i < ops.length; i++) {
+    const op = ops[i];
+    if (op.data?.length === COMMITMENT_SIZE) {
+      push20Count++;
+    } else if (!op.data) {
+      if (op.op === opcodes.OP_CODESEPARATOR) {
+        hasCodeSeparator = true;
+      } else if (op.op === opcodes.OP_CHECKSIGVERIFY || op.op === opcodes.OP_CHECKMULTISIGVERIFY) {
+        hasSigVerify = true;
+      } else if (op.op === opcodes.OP_SIZE && smallScriptNumber(ops[i + 1], 2) !== null && isExactOp(ops[i + 2], opcodes.OP_EQUALVERIFY)) {
+        hasSizeCheck = true;
+      }
+    }
+  }
+  return push20Count >= PQSB_MIN_PUSH20 && hasCodeSeparator && hasSizeCheck && hasSigVerify;
+}
+
+/** the post-quantum lock scheme a script follows (Binohash family or PQSB), if any */
+export function postQuantumScheme(hex: string | undefined): PostQuantumScheme | undefined {
+  if (!hex || hex.length < PQSB_ROUND_LENGTH * 2 || hex.length % 2 !== 0 || hex.startsWith('6a')) {
+    return undefined;
+  }
+  const maybeBinohash = hex.length >= BINOHASH_MIN_POOL * BINOHASH_DUMMY_MIN_BYTES * 2;
+  const hasRoundTail = PQSB_TAIL_RE.test(hex);
+  const maybeStructuralPqsb = hex.length >= PQSB_MIN_STRUCTURAL_BYTES * 2;
+  if (!maybeBinohash && !hasRoundTail && !maybeStructuralPqsb) {
+    return undefined;
+  }
+  const bytes = hexToBytes(hex);
+  const ops = parseScriptOps(bytes);
+
+  const binohash = maybeBinohash ? analyzeBinohashOps(bytes, ops) : null;
+  if (binohash) {
+    if (binohash.variant === 'pqb-v1') {
+      return 'pqb-v1';
+    }
+    if (binohash.variant === 'qsb') {
+      return 'qsb';
+    }
+    if (binohash.variant === 'pqb-pre-v1' || binohash.variant === 'pqb') {
+      return 'pqb';
+    }
+    // PQSB bare/legacy locks combine Binohash pools with OP_CODESEPARATOR + OP_SIZE signature-length checks
+    if ((hasRoundTail && findPqsbRounds(ops).length > 0) || (maybeStructuralPqsb && isStructuralPqsbOps(bytes, ops))) {
+      return 'pqsb';
+    }
+    return 'binohash';
+  }
+
+  if ((hasRoundTail && findPqsbRounds(ops).length > 0) || (maybeStructuralPqsb && isStructuralPqsbOps(bytes, ops))) {
+    return 'pqsb';
+  }
+  return undefined;
+}
+
+export function extractLastPushHex(scriptHex: string | undefined): string | undefined {
+  if (!scriptHex || scriptHex.length < 2 || scriptHex.length % 2 !== 0) {
+    return undefined;
+  }
+  const ops = parseScriptOps(hexToBytes(scriptHex));
+  const last = ops[ops.length - 1];
+  return last?.data ? bytesToHex(last.data) : undefined;
+}
+
+export function extractInputWitnessScriptHex(vin: {
+  prevout?: { scriptpubkey_type?: string } | null;
+  witness?: string[];
+  scriptsig?: string;
+}): string | undefined {
+  const prevType = vin.prevout?.scriptpubkey_type;
+  if (!vin.witness?.length) {
+    return undefined;
+  }
+  if (prevType === 'v0_p2wsh') {
+    return vin.witness[vin.witness.length - 1];
+  }
+  if (prevType === 'p2sh' && vin.scriptsig?.startsWith('220020')) {
+    return vin.witness[vin.witness.length - 1];
+  }
+  if (prevType === 'v1_p2tr' && vin.witness.length >= 2) {
+    let end = vin.witness.length;
+    if (vin.witness[end - 1]?.startsWith('50')) {
+      end--;
+    }
+    if (end >= 2) {
+      const controlBlock = vin.witness[end - 1];
+      if (controlBlock?.length >= 66 && (parseInt(controlBlock.slice(0, 2), 16) & 0xfe) === 0xc0) {
+        return vin.witness[end - 2];
+      }
+    }
+  }
+  return undefined;
+}
+
+export function isPostQuantumInput(vin: {
+  prevout?: { scriptpubkey?: string; scriptpubkey_type?: string } | null;
+  witness?: string[];
+  scriptsig?: string;
+}): boolean {
+  const prevType = vin.prevout?.scriptpubkey_type;
+  if (prevType !== 'op_return' && postQuantumScheme(vin.prevout?.scriptpubkey)) {
+    return true;
+  }
+  const witnessScript = extractInputWitnessScriptHex(vin);
+  if (witnessScript && postQuantumScheme(witnessScript)) {
+    return true;
+  }
+  if (prevType === 'p2sh' && !vin.witness?.length) {
+    const redeemScript = extractLastPushHex(vin.scriptsig);
+    if (redeemScript && postQuantumScheme(redeemScript)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /** the plain sha256 of a script: its Esplora/Electrum script hash */
@@ -347,6 +734,120 @@ export function pqbLockMarkers(): Record<number, string> {
     253: $localize`:@@pqb.lock.round-1:Round 1`,
     378: $localize`:@@pqb.lock.round-2:Round 2`,
   };
+}
+
+/** labels for the identifiable sections of any supported post-quantum lock, keyed by ASM instruction index */
+export function postQuantumLockMarkers(hex: string | undefined): Record<number, string> | null {
+  if (!hex || hex.length < PQSB_ROUND_LENGTH * 2 || hex.length % 2 !== 0 || hex.startsWith('6a')) {
+    return null;
+  }
+  if (isPqbV1Script(hex)) {
+    return pqbLockMarkers();
+  }
+  const maybeBinohash = hex.length >= BINOHASH_MIN_POOL * BINOHASH_DUMMY_MIN_BYTES * 2;
+  const hasRoundTail = PQSB_TAIL_RE.test(hex);
+  const maybeStructuralPqsb = hex.length >= PQSB_MIN_STRUCTURAL_BYTES * 2;
+  if (!maybeBinohash && !hasRoundTail && !maybeStructuralPqsb) {
+    return null;
+  }
+  const bytes = hexToBytes(hex);
+  const ops = parseScriptOps(bytes);
+  const binohash = maybeBinohash ? analyzeBinohashOps(bytes, ops) : null;
+  const pqsbRounds = hasRoundTail ? findPqsbRounds(ops) : [];
+  const structuralPqsb = maybeStructuralPqsb && isStructuralPqsbOps(bytes, ops);
+  if (!binohash && !pqsbRounds.length && !structuralPqsb) {
+    return null;
+  }
+
+  const markers: Record<number, string> = {};
+
+  if (binohash) {
+    if (isExactOp(ops[0], opcodes.OP_DEPTH) && isExactOp(ops[2], opcodes.OP_EQUALVERIFY)) {
+      markers[0] = $localize`:@@pqb.lock.depth-guard:Depth guard`;
+      if (
+        isExactOp(ops[3], opcodes.OP_DUP)
+        && isExactOp(ops[4], opcodes.OP_HASH160)
+        && ops[5]?.data?.length === COMMITMENT_SIZE
+        && isExactOp(ops[6], opcodes.OP_EQUALVERIFY)
+        && isExactOp(ops[7], opcodes.OP_CHECKSIGVERIFY)
+      ) {
+        markers[3] = $localize`:@@pqb.lock.ecdsa-cosignature:ECDSA co-signature`;
+        markers[5] = $localize`:@@pqb.lock.owner-pubkey-hash:Owner's public key hash`;
+        if (isExactOp(ops[8], opcodes.OP_2DUP) && isExactOp(ops[9], opcodes.OP_CHECKSIGVERIFY)) {
+          markers[8] = $localize`:@@pqb.lock.pinning:Pinning`;
+        }
+      }
+    } else if (binohash.variant === 'qsb') {
+      markers[0] = $localize`:@@pqb.lock.pinning:Pinning`;
+    }
+
+    const multiPool = binohash.pools.length > 1;
+    binohash.pools.forEach((pool, idx) => {
+      if (!pool.hasInterleavedCommitments) {
+        let commitStart = pool.start;
+        while (commitStart > 0 && ops[commitStart - 1]?.data?.length === COMMITMENT_SIZE) {
+          commitStart--;
+        }
+        const commitCount = pool.start - commitStart;
+        if (commitCount >= BINOHASH_MIN_POOL / 2) {
+          markers[commitStart] ??= multiPool
+            ? $localize`:@@pq.lock.commitment-table-numbered:Commitment table ${idx + 1}:poolNumber: (${commitCount}:entryCount: entries)`
+            : $localize`:@@pq.lock.commitment-table:Commitment table (${commitCount}:entryCount: entries)`;
+        }
+        markers[pool.start] ??= multiPool
+          ? $localize`:@@pq.lock.nonce-pool-numbered:Nonce pool ${idx + 1}:poolNumber: (${pool.dummyCount}:entryCount: entries)`
+          : $localize`:@@pq.lock.nonce-pool:Nonce pool (${pool.dummyCount}:entryCount: entries)`;
+      } else {
+        const tableStart = pool.start > 0 && isExactOp(ops[pool.start - 1], opcodes.OP_1) ? pool.start - 1 : pool.start;
+        markers[tableStart] ??= multiPool
+          ? $localize`:@@pq.lock.nonce-pool-numbered:Nonce pool ${idx + 1}:poolNumber: (${pool.dummyCount}:entryCount: entries)`
+          : $localize`:@@pq.lock.shared-table-entries:Shared table (${pool.dummyCount}:entryCount: entries)`;
+      }
+    });
+
+    let prevCms = -1;
+    binohash.checkmultisigIndices.forEach((cmsIndex, idx) => {
+      let roundStart = -1;
+      for (const pool of binohash.pools) {
+        if (pool.end <= cmsIndex && pool.end > prevCms) {
+          roundStart = pool.end;
+        }
+      }
+      if (roundStart === -1 && prevCms >= 0) {
+        roundStart = prevCms + 1;
+      }
+      if (roundStart >= 0 && roundStart < cmsIndex) {
+        markers[roundStart] ??= $localize`:@@pq.lock.round:Round ${idx + 1}:roundNumber:`;
+      }
+      prevCms = cmsIndex;
+    });
+  }
+
+  if (pqsbRounds.length || structuralPqsb) {
+    if (!binohash) {
+      let leadingCommitments = 0;
+      while (leadingCommitments < ops.length && ops[leadingCommitments]?.data?.length === COMMITMENT_SIZE) {
+        leadingCommitments++;
+      }
+      if (leadingCommitments >= PQSB_MIN_PUSH20) {
+        markers[0] ??= $localize`:@@pq.lock.commitment-table:Commitment table (${leadingCommitments}:entryCount: entries)`;
+      }
+    }
+    pqsbRounds.forEach((round, idx) => {
+      markers[round.opIndex] ??= binohash
+        ? $localize`:@@pq.lock.pqsb-round-hybrid:PQSB round ${idx + 1}:roundNumber: (size ${round.size}:size:)`
+        : $localize`:@@pq.lock.pqsb-round:Round ${idx + 1}:roundNumber: (size ${round.size}:size:)`;
+    });
+    if (
+      ops.length >= 2
+      && ops[ops.length - 2]?.data?.length === 33
+      && isExactOp(ops[ops.length - 1], opcodes.OP_CHECKSIG)
+    ) {
+      markers[ops.length - 2] ??= $localize`:@@pq.lock.final-signature-check:Final signature check`;
+    }
+  }
+
+  return Object.keys(markers).length ? markers : null;
 }
 
 /** labels for the items of a PQB v1 ScriptSig, keyed by ASM instruction index */

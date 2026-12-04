@@ -1,5 +1,5 @@
 import '@angular/localize/init';
-import { postQuantumScheme, ScriptInfo } from '@app/shared/script.utils';
+import { extractInputWitnessScriptHex, extractLastPushHex, postQuantumScheme, ScriptInfo } from '@app/shared/script.utils';
 import { Vin, Vout } from '@interfaces/electrs.interface';
 import { BECH32_CHARS_LW, BASE58_CHARS, HEX_CHARS } from '@app/shared/regex.utils';
 import { parseTaproot } from './transaction.utils';
@@ -198,9 +198,10 @@ export class AddressTypeInfo {
         // real script
         if (this.type !== 'p2sh-p2wpkh') {
           if (v.inner_witnessscript_asm) {
-            this.processScript(new ScriptInfo('inner_witnessscript', undefined, v.inner_witnessscript_asm, v.witness));
+            const witnessHex = extractInputWitnessScriptHex({ prevout: { scriptpubkey_type: this.type === 'v0_p2wsh' ? 'v0_p2wsh' : 'p2sh' }, witness: v.witness, scriptsig: v.scriptsig });
+            this.processScript(new ScriptInfo('inner_witnessscript', witnessHex, v.inner_witnessscript_asm, v.witness));
           } else if (v.inner_redeemscript_asm) {
-            this.processScript(new ScriptInfo('inner_redeemscript', undefined, v.inner_redeemscript_asm, v.witness));
+            this.processScript(new ScriptInfo('inner_redeemscript', extractLastPushHex(v.scriptsig), v.inner_redeemscript_asm, v.witness));
           } else if (v.scriptsig || v.scriptsig_asm) {
             this.processScript(new ScriptInfo('scriptsig', v.scriptsig, v.scriptsig_asm, v.witness));
           }
@@ -215,7 +216,7 @@ export class AddressTypeInfo {
       for (const v of vin) {
         if (v.prevout?.scriptpubkey === '51024e73') {
           this.type = 'anchor';
-        } else if (postQuantumScheme(v.prevout?.scriptpubkey)) {
+        } else if (v.prevout?.scriptpubkey_type !== 'op_return' && postQuantumScheme(v.prevout?.scriptpubkey)) {
           this.processScript(new ScriptInfo('scriptpubkey', v.prevout.scriptpubkey, v.prevout.scriptpubkey_asm));
         }
       }
@@ -231,7 +232,7 @@ export class AddressTypeInfo {
     } else if (this.type === 'unknown' || this.type === 'nonstandard') {
       if (output.scriptpubkey === '51024e73') {
         this.type = 'anchor';
-      } else if (postQuantumScheme(output.scriptpubkey)) {
+      } else if (output.scriptpubkey_type !== 'op_return' && postQuantumScheme(output.scriptpubkey)) {
         this.processScript(new ScriptInfo('scriptpubkey', output.scriptpubkey, output.scriptpubkey_asm));
       }
     }

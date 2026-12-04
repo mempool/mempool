@@ -1,5 +1,5 @@
 import { TransactionFlags } from '@app/shared/filters.utils';
-import { getVarIntLength, parseMultisigScript, isPoint, parseTapscriptMultisig, parseTapscriptUnanimousMultisig, ScriptInfo, isPqbScript, postQuantumScheme, pqbUnlockItems } from '@app/shared/script.utils';
+import { getVarIntLength, parseMultisigScript, isPoint, parseTapscriptMultisig, parseTapscriptUnanimousMultisig, ScriptInfo, isPqbV1Script, isPostQuantumInput, postQuantumScheme, pqbUnlockItems } from '@app/shared/script.utils';
 import { Transaction, Vin, Vout } from '@interfaces/electrs.interface';
 import { CpfpInfo, RbfInfo, TransactionStripped } from '@interfaces/node-api.interface';
 import { StateService } from '@app/services/state.service';
@@ -272,7 +272,7 @@ export function extractSchnorrSignatures(witnesses: string[]): SigInfo[] {
 
 export function processInputSignatures(vin: Vin): SigInfo[] {
   // before the switch: a PQB lock from a PSBT is typed multisig
-  if (isPqbScript(vin.prevout?.scriptpubkey)) {
+  if (isPqbV1Script(vin.prevout?.scriptpubkey)) {
     // only item 60 is the owner's signature; the menu secrets at 53, 55 and 58 are DER-shaped too
     return extractDERSignaturesWitness(pqbUnlockItems(vin.scriptsig_asm)?.[60].split(' ').slice(1));
   }
@@ -880,7 +880,7 @@ export function getTransactionFlags(tx: Transaction, cpfpInfo?: CpfpInfo, replac
     if (vin.prevout?.scriptpubkey_address) {
       reusedInputAddresses[vin.prevout?.scriptpubkey_address] = (reusedInputAddresses[vin.prevout?.scriptpubkey_address] || 0) + 1;
     }
-    if (postQuantumScheme(vin.prevout?.scriptpubkey)) {
+    if (isPostQuantumInput(vin)) {
       flags |= TransactionFlags.post_quantum;
     }
     inValues[vin.prevout?.value || Math.random()] = (inValues[vin.prevout?.value || Math.random()] || 0) + 1;
@@ -917,7 +917,7 @@ export function getTransactionFlags(tx: Transaction, cpfpInfo?: CpfpInfo, replac
       case 'v1_p2tr': flags |= TransactionFlags.p2tr; break;
       case 'op_return': flags |= TransactionFlags.op_return; break;
     }
-    if (postQuantumScheme(vout.scriptpubkey)) {
+    if (vout.scriptpubkey_type !== 'op_return' && postQuantumScheme(vout.scriptpubkey)) {
       flags |= TransactionFlags.post_quantum;
     }
     if (vout.scriptpubkey_address) {
