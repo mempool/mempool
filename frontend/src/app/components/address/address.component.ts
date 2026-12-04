@@ -426,11 +426,12 @@ export class AddressComponent implements OnInit, OnDestroy {
         if (!spkUpdate) {
           return;
         }
-        for (const tx of spkUpdate.mempool || []) {
-          this.handleMempoolTx(tx);
-        }
+        // removals first: an RBF replacement spends the same input its original restores when removed
         for (const tx of spkUpdate.removed || []) {
           this.handleMempoolRemovedTx(tx);
+        }
+        for (const tx of spkUpdate.mempool || []) {
+          this.handleMempoolTx(tx);
         }
         for (const tx of spkUpdate.confirmed || []) {
           this.handleBlockTx(tx);
@@ -456,9 +457,8 @@ export class AddressComponent implements OnInit, OnDestroy {
     if (!this.address || !this.transactions) {
       return;
     }
-    if (this.removeTransaction(tx)) {
-      this.mempoolStats.removeTx(tx);
-    }
+    this.removeTransaction(tx);
+    this.mempoolStats.removeTx(tx); // counted even when the transaction isn't loaded in the list
     this.updateBlockGroups();
   }
 
