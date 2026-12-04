@@ -885,6 +885,77 @@ export function pqbUnlockItems(scriptsigAsm: string): string[] | null {
   return items;
 }
 
+const QSB_PUBKEY_RE = /^PUSHBYTES_33 0[23][0-9a-f]{64}$/;
+const QSB_SECRET_RE = /^PUSHBYTES_20 [0-9a-f]{40}$/;
+const QSB_SMALL_INT_RE = /^(0|PUSHNUM_([1-9]|1[0-6])|PUSHBYTES_[12] [0-9a-f]{2,4})$/;
+
+/** labels for the items of a QSB ScriptSig, keyed by ASM instruction index */
+export function qsbUnlockMarkers(scriptsigAsm: string | undefined): Record<number, string> | null {
+  if (!scriptsigAsm) {
+    return null;
+  }
+  const items = scriptsigAsm.split('OP_').map(instruction => instruction.trim()).filter(instruction => instruction !== '');
+  if (items.length < 10) {
+    return null;
+  }
+  const bodyEnd = items.length - 2;
+  if (!QSB_PUBKEY_RE.test(items[bodyEnd]) || !QSB_PUBKEY_RE.test(items[bodyEnd + 1])) {
+    return null;
+  }
+
+  const rounds: { keysStart: number; puzzleKey: number; secretsStart: number; indicesStart: number }[] = [];
+  let i = 0;
+  while (i < bodyEnd) {
+    const keysStart = i;
+    while (i < bodyEnd && QSB_PUBKEY_RE.test(items[i])) {
+      i++;
+    }
+    const keyCount = i - keysStart;
+    const secretsStart = i;
+    while (i < bodyEnd && QSB_SECRET_RE.test(items[i])) {
+      i++;
+    }
+    const secretCount = i - secretsStart;
+    const indicesStart = i;
+    while (i < bodyEnd && QSB_SMALL_INT_RE.test(items[i])) {
+      i++;
+    }
+    const indexCount = i - indicesStart;
+    if (keyCount < 3 || secretCount < 1 || indexCount < 2) {
+      return null;
+    }
+    rounds.push({ keysStart, puzzleKey: secretsStart - 1, secretsStart, indicesStart });
+  }
+  if (!rounds.length) {
+    return null;
+  }
+
+  const markers: Record<number, string> = {};
+  const totalRounds = rounds.length;
+  rounds.forEach((round, idx) => {
+    // Bottom of the ScriptSig stack is consumed by the last round; top is Round 1
+    const roundNumber = totalRounds - idx;
+    markers[round.keysStart] = $localize`:@@qsb.unlock.round-recovered-keys:Round ${roundNumber}:roundNumber: recovered keys`;
+    markers[round.puzzleKey] = $localize`:@@qsb.unlock.round-puzzle-key:Round ${roundNumber}:roundNumber: puzzle key`;
+    markers[round.secretsStart] = $localize`:@@qsb.unlock.round-secrets:Round ${roundNumber}:roundNumber: revealed secrets`;
+    markers[round.indicesStart] = $localize`:@@qsb.unlock.round-indices:Round ${roundNumber}:roundNumber: selection indices (stack positions)`;
+  });
+  markers[bodyEnd] = $localize`:@@qsb.unlock.pinning-puzzle-key:Pinning puzzle key`;
+  markers[bodyEnd + 1] = $localize`:@@qsb.unlock.pinning-recovered-key:Pinning recovered key`;
+  return markers;
+}
+
+/** labels for the ScriptSig items of a supported post-quantum spend, keyed by ASM instruction index */
+export function postQuantumUnlockMarkers(scheme: PostQuantumScheme | undefined, scriptsigAsm: string | undefined): Record<number, string> | null {
+  if (scheme === 'pqb-v1') {
+    return pqbUnlockItems(scriptsigAsm) ? pqbUnlockMarkers() : null;
+  }
+  if (scheme === 'qsb') {
+    return qsbUnlockMarkers(scriptsigAsm);
+  }
+  return null;
+}
+
 /** Returns the last push of a script as a number, the push can be OP_0, OP_PUSHNUM_<1-16>, or OP_PUSHBYTES_<1-75> */
 function popScriptNumberOperand(ops: string[]): number | undefined {
   if (!ops.length) {

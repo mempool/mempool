@@ -165,7 +165,7 @@
                           <td style="text-align: left;">
                             <app-asm
                               [asm]="vin.scriptsig_asm"
-                              [markers]="vin.pqbUnlock ? pqbUnlockMarkers : null"
+                              [markers]="vin.postQuantumUnlockMarkers"
                               [annotations]="{ signatures: tx['_sigmap'], selectedSig: selectedSig?.txIndex === i && selectedSig?.vindex === vindex ? selectedSig.sig : null, p2sh: vin.prevout?.scriptpubkey_type === 'p2sh' && !vin.witness }"
                               (showSigInfo)="showSigInfo(i, vindex, $event)"
                               (hideSigInfo)="hideSigInfo()"

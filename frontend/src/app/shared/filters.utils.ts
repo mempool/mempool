@@ -89,7 +89,7 @@ export const TransactionFilters: { [key: string]: Filter } = {
     v2: { key: 'v2', label: 'Version 2', flag: TransactionFlags.v2, toggle: 'version', tooltip: true, txPage: false, },
     v3: { key: 'v3', label: 'Version 3', flag: TransactionFlags.v3, toggle: 'version', tooltip: true, txPage: false, },
     nonstandard: { key: 'nonstandard', label: 'Non-Standard', flag: TransactionFlags.nonstandard, important: true, tooltip: true, txPage: true, },
-    post_quantum: { key: 'post_quantum', label: 'Post-quantum', flag: TransactionFlags.post_quantum, important: true, tooltip: true, txPage: true, faIcon: 'atom', },
+    post_quantum: { key: 'post_quantum', label: 'Post-Quantum', flag: TransactionFlags.post_quantum, important: true, tooltip: true, txPage: true, faIcon: 'atom', },
     /* address types */
     p2pk: { key: 'p2pk', label: 'P2PK', flag: TransactionFlags.p2pk, important: true, tooltip: true, txPage: true, },
     p2ms: { key: 'p2ms', label: 'Bare multisig', flag: TransactionFlags.p2ms, important: true, tooltip: true, txPage: true, },

@@ -19,7 +19,7 @@ import { ADDRESS_SIMILARITY_THRESHOLD, AddressMatch, AddressSimilarity, AddressT
 import { processInputSignatures, Sighash, SigInfo, SighashLabels, parseTaproot } from '@app/shared/transaction.utils';
 import { ActivatedRoute } from '@angular/router';
 import { SighashFlag } from '@app/shared/transaction.utils';
-import { extractInputWitnessScriptHex, extractLastPushHex, postQuantumLockMarkers, postQuantumScheme, pqbUnlockItems, pqbUnlockMarkers, scriptHash } from '@app/shared/script.utils';
+import { extractInputWitnessScriptHex, extractLastPushHex, postQuantumLockMarkers, postQuantumScheme, postQuantumUnlockMarkers, scriptHash } from '@app/shared/script.utils';
 
 @Component({
   selector: 'app-transactions-list',
@@ -80,7 +80,6 @@ export class TransactionsListComponent implements OnInit, OnChanges, OnDestroy {
   selectedSig: { txIndex: number, vindex: number, sig: SigInfo } | null = null;
   sigHighlights: { vin: boolean[], vout: boolean[] } = { vin: [], vout: [] };
   sighashLabels = SighashLabels;
-  pqbUnlockMarkers = pqbUnlockMarkers();
 
   signaturesPreference: SignaturesMode = null;
   signaturesOverride: SignaturesMode = null;
@@ -274,8 +273,8 @@ export class TransactionsListComponent implements OnInit, OnChanges, OnDestroy {
           }
         }
         for (const vin of tx.vin) {
-          if (vin.prevout?.postQuantumScheme === 'pqb-v1') {
-            vin.pqbUnlock = !!pqbUnlockItems(vin.scriptsig_asm);
+          if (vin.prevout?.postQuantumScheme && vin.postQuantumUnlockMarkers === undefined) {
+            vin.postQuantumUnlockMarkers = postQuantumUnlockMarkers(vin.prevout.postQuantumScheme, vin.scriptsig_asm);
           }
           if (vin.inner_witnessscript_asm && vin.postQuantumWitnessMarkers === undefined) {
             vin.postQuantumWitnessMarkers = postQuantumLockMarkers(extractInputWitnessScriptHex(vin));
