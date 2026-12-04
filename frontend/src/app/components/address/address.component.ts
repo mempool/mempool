@@ -20,26 +20,41 @@ import { postQuantumScheme, scriptHash } from '@app/shared/script.utils';
 class AddressStats implements ChainStats {
   address: string;
   scriptpubkey?: string;
+  scriptHash?: string;
   funded_txo_count: number;
   funded_txo_sum: number;
   spent_txo_count: number;
   spent_txo_sum: number;
   tx_count: number;
 
-  constructor (stats: ChainStats, address: string, scriptpubkey?: string) {
+  constructor (stats: ChainStats, address: string, scriptpubkey?: string, scriptHash?: string) {
     Object.assign(this, stats);
     this.address = address;
     this.scriptpubkey = scriptpubkey;
+    this.scriptHash = scriptHash;
+  }
+
+  private matchesOutput(output: Vout | null | undefined): boolean {
+    if (!output) {
+      return false;
+    }
+    if (this.scriptpubkey) {
+      return output.scriptpubkey === this.scriptpubkey;
+    }
+    if (this.scriptHash) {
+      return !!output.scriptpubkey && scriptHash(output.scriptpubkey) === this.scriptHash;
+    }
+    return output.scriptpubkey_address === this.address;
   }
 
   public addTx(tx: Transaction): void {
     for (const vin of tx.vin) {
-      if (vin.prevout?.scriptpubkey_address === this.address || (this.scriptpubkey === vin.prevout?.scriptpubkey)) {
+      if (this.matchesOutput(vin.prevout)) {
         this.spendTxo(vin.prevout.value);
       }
     }
     for (const vout of tx.vout) {
-      if (vout.scriptpubkey_address === this.address || (this.scriptpubkey === vout.scriptpubkey)) {
+      if (this.matchesOutput(vout)) {
         this.fundTxo(vout.value);
       }
     }
@@ -48,12 +63,12 @@ class AddressStats implements ChainStats {
 
   public removeTx(tx: Transaction): void {
     for (const vin of tx.vin) {
-      if (vin.prevout?.scriptpubkey_address === this.address || (this.scriptpubkey === vin.prevout?.scriptpubkey)) {
+      if (this.matchesOutput(vin.prevout)) {
         this.unspendTxo(vin.prevout.value);
       }
     }
     for (const vout of tx.vout) {
-      if (vout.scriptpubkey_address === this.address || (this.scriptpubkey === vout.scriptpubkey)) {
+      if (this.matchesOutput(vout)) {
         this.unfundTxo(vout.value);
       }
     }
@@ -127,7 +142,6 @@ export class AddressComponent implements OnInit, OnDestroy {
   isScriptHashRoute = false;
   scriptOutput: Vout | null = null;
   scriptScheme: 'pqb' | 'qsb' | undefined;
-  pqbFundedCount = 0;
   isLoadingAddress = true;
   transactions: Transaction[];
   utxos: Utxo[];
@@ -138,6 +152,7 @@ export class AddressComponent implements OnInit, OnDestroy {
   mempoolTxSubscription: Subscription;
   mempoolRemovedTxSubscription: Subscription;
   blockTxSubscription: Subscription;
+  scriptPubkeyTxSubscription: Subscription;
   fragmentSubscription: Subscription;
   networkChangeSubscription: Subscription;
   taprootFragment: URLSearchParams;
@@ -240,7 +255,7 @@ export class AddressComponent implements OnInit, OnDestroy {
           this.addressInfo = null;
           this.scriptOutput = null;
           this.scriptScheme = undefined;
-          this.pqbFundedCount = 0;
+          this.websocketService.stopTrackingScriptPubkeys();
           this.exampleChannel = null;
           this.tapTreeIncomplete = false;
           this.taprootPsbtExpanded = false;
@@ -287,13 +302,17 @@ export class AddressComponent implements OnInit, OnDestroy {
       .pipe(
         filter((address) => !!address),
         tap((address: Address) => {
-          if ((this.stateService.network === 'liquid' || this.stateService.network === 'liquidtestnet') && /^([a-zA-HJ-NP-Z1-9]{26,35}|[a-z]{2,5}1[ac-hj-np-z02-9]{8,100}|[a-km-zA-HJ-NP-Z1-9]{80})$/.test(address.address)) {
+          if (address.is_scripthash) {
+            this.websocketService.stopTrackingAddress();
+          } else if ((this.stateService.network === 'liquid' || this.stateService.network === 'liquidtestnet') && /^([a-zA-HJ-NP-Z1-9]{26,35}|[a-z]{2,5}1[ac-hj-np-z02-9]{8,100}|[a-km-zA-HJ-NP-Z1-9]{80})$/.test(address.address)) {
+            this.websocketService.stopTrackingScriptPubkeys();
             this.apiService.validateAddress$(address.address)
               .subscribe((addressInfo) => {
                 this.addressInfo = addressInfo;
                 this.websocketService.startTrackAddress(addressInfo.unconfidential);
               });
           } else {
+            this.websocketService.stopTrackingScriptPubkeys();
             this.websocketService.startTrackAddress(address.address);
           }
         }),
@@ -360,13 +379,7 @@ export class AddressComponent implements OnInit, OnDestroy {
         });
         this.resetStripHistory();
         if (this.address.is_scripthash) {
-          this.scriptOutput ??= this.findScriptOutput(this.tempTransactions, this.address.address);
-          if (this.scriptOutput) {
-            this.addressTypeInfo.processOutput(this.scriptOutput);
-          }
-          this.scriptScheme = postQuantumScheme(this.scriptOutput?.scriptpubkey);
-          // recounted on every load, including the re-fetch after a reconnect
-          this.pqbFundedCount = this.scriptScheme === 'pqb' ? this.address.chain_stats.funded_txo_count + this.address.mempool_stats.funded_txo_count : 0;
+          this.syncScriptOutput(this.tempTransactions);
         }
         this.transactions = this.tempTransactions;
         this.sortTransactions();
@@ -377,17 +390,7 @@ export class AddressComponent implements OnInit, OnDestroy {
         this.isLoadingTransactions = false;
         this.fillStripHistory();
 
-        const addressVin: Vin[] = [];
-        const vinIds: string[] = [];
-        for (const tx of this.transactions) {
-          tx.vin.forEach((v, index) => {
-            if (v.prevout?.scriptpubkey_address === this.address.address) {
-              addressVin.push(v);
-              vinIds.push(`${tx.txid}:${index}`);
-            }
-          });
-        }
-        this.addressTypeInfo.processInputs(addressVin, vinIds);
+        this.processTransactionsInputs(this.transactions);
         if (this.addressTypeInfo.type === 'v1_p2tr' && !this.addressTypeInfo.tapscript) {
           this.setTapTreeIncomplete(true);
         }
@@ -408,36 +411,79 @@ export class AddressComponent implements OnInit, OnDestroy {
       });
 
     this.mempoolTxSubscription = this.stateService.mempoolTransactions$
-      .subscribe(tx => {
-        this.addTransaction(tx);
-        this.mempoolStats.addTx(tx);
-        this.updateBlockGroups();
-      });
+      .subscribe(tx => this.handleMempoolTx(tx));
 
     this.mempoolRemovedTxSubscription = this.stateService.mempoolRemovedTransactions$
-      .subscribe(tx => {
-        this.removeTransaction(tx);
-        this.mempoolStats.removeTx(tx);
-        this.updateBlockGroups();
-      });
+      .subscribe(tx => this.handleMempoolRemovedTx(tx));
 
     this.blockTxSubscription = this.stateService.blockTransactions$
-      .subscribe((transaction) => {
-        const tx = this.transactions.find((t) => t.txid === transaction.txid);
-        if (tx) {
-          tx.status = transaction.status;
-          this.sortTransactions();
-          this.mempoolStats.removeTx(transaction);
-          this.audioService.playSound('magic');
-          this.confirmTransaction(tx);
-        } else {
-          if (this.addTransaction(transaction, false)) {
-            this.audioService.playSound('magic');
-          }
+      .subscribe(tx => this.handleBlockTx(tx));
+
+    this.scriptPubkeyTxSubscription = this.stateService.multiScriptPubkeyTransactions$
+      .subscribe((update) => {
+        const spk = this.scriptOutput?.scriptpubkey;
+        const spkUpdate = spk ? update[spk] : null;
+        if (!spkUpdate) {
+          return;
         }
-        this.chainStats.addTx(transaction);
-        this.updateBlockGroups();
+        for (const tx of spkUpdate.mempool || []) {
+          this.handleMempoolTx(tx);
+        }
+        for (const tx of spkUpdate.removed || []) {
+          this.handleMempoolRemovedTx(tx);
+        }
+        for (const tx of spkUpdate.confirmed || []) {
+          this.handleBlockTx(tx);
+        }
       });
+  }
+
+  private handleMempoolTx(tx: Transaction): void {
+    if (!this.address || !this.transactions) {
+      return;
+    }
+    if (this.address.is_scripthash) {
+      this.syncScriptOutput([tx]);
+    }
+    if (this.addTransaction(tx)) {
+      this.mempoolStats.addTx(tx);
+      this.processTransactionsInputs([tx], true);
+    }
+    this.updateBlockGroups();
+  }
+
+  private handleMempoolRemovedTx(tx: Transaction): void {
+    if (!this.address || !this.transactions) {
+      return;
+    }
+    if (this.removeTransaction(tx)) {
+      this.mempoolStats.removeTx(tx);
+    }
+    this.updateBlockGroups();
+  }
+
+  private handleBlockTx(transaction: Transaction): void {
+    if (!this.address || !this.transactions) {
+      return;
+    }
+    if (this.address.is_scripthash) {
+      this.syncScriptOutput([transaction]);
+    }
+    const tx = this.transactions.find((t) => t.txid === transaction.txid);
+    if (tx) {
+      tx.status = transaction.status;
+      this.sortTransactions();
+      this.mempoolStats.removeTx(transaction);
+      this.audioService.playSound('magic');
+      this.confirmTransaction(tx);
+    } else {
+      if (this.addTransaction(transaction, false)) {
+        this.audioService.playSound('magic');
+      }
+    }
+    this.chainStats.addTx(transaction);
+    this.processTransactionsInputs([transaction], true);
+    this.updateBlockGroups();
   }
 
   addTransaction(transaction: Transaction, playSound: boolean = true): boolean {
@@ -449,7 +495,7 @@ export class AddressComponent implements OnInit, OnDestroy {
     this.sortTransactions();
 
     if (playSound) {
-      if (transaction.vout.some((vout) => vout?.scriptpubkey_address === this.address.address)) {
+      if (transaction.vout.some((vout) => this.matchesOutput(vout))) {
         this.audioService.playSound('cha-ching');
       } else {
         this.audioService.playSound('chime');
@@ -467,7 +513,7 @@ export class AddressComponent implements OnInit, OnDestroy {
         }
       }
       for (const [index, vout] of transaction.vout.entries()) {
-        if (vout.scriptpubkey_address === this.address.address) {
+        if (this.matchesOutput(vout)) {
           this.utxos.push({
             txid: transaction.txid,
             vout: index,
@@ -498,7 +544,7 @@ export class AddressComponent implements OnInit, OnDestroy {
     if (this.utxos != null) {
       let utxosChanged = false;
       for (const vin of transaction.vin) {
-        if (vin.prevout?.scriptpubkey_address === this.address.address) {
+        if (this.matchesOutput(vin.prevout)) {
           this.utxos.push({
             txid: vin.txid,
             vout: vin.vout,
@@ -509,7 +555,7 @@ export class AddressComponent implements OnInit, OnDestroy {
         }
       }
       for (const [index, vout] of transaction.vout.entries()) {
-        if (vout.scriptpubkey_address === this.address.address) {
+        if (this.matchesOutput(vout)) {
           const utxoIndex = this.utxos.findIndex((utxo) => utxo.txid === transaction.txid && utxo.vout === index);
           if (utxoIndex !== -1) {
             this.utxos.splice(utxoIndex, 1);
@@ -530,7 +576,7 @@ export class AddressComponent implements OnInit, OnDestroy {
     if (this.utxos != null) {
       let utxosChanged = false;
       for (const vin of transaction.vin) {
-        if (vin.prevout?.scriptpubkey_address === this.address.address) {
+        if (this.matchesOutput(vin.prevout)) {
           const utxoIndex = this.utxos.findIndex((utxo) => utxo.txid === vin.txid && utxo.vout === vin.vout);
           if (utxoIndex !== -1) {
             this.utxos[utxoIndex].status = JSON.parse(JSON.stringify(transaction.status));
@@ -539,7 +585,7 @@ export class AddressComponent implements OnInit, OnDestroy {
         }
       }
       for (const [index, vout] of transaction.vout.entries()) {
-        if (vout.scriptpubkey_address === this.address.address) {
+        if (this.matchesOutput(vout)) {
           const utxoIndex = this.utxos.findIndex((utxo) => utxo.txid === transaction.txid && utxo.vout === index);
           if (utxoIndex !== -1) {
             this.utxos[utxoIndex].status = JSON.parse(JSON.stringify(transaction.status));
@@ -740,8 +786,82 @@ export class AddressComponent implements OnInit, OnDestroy {
   }
 
   updateChainStats(): void {
-    this.chainStats = new AddressStats(this.address.chain_stats, this.address.address);
-    this.mempoolStats = new AddressStats(this.address.mempool_stats, this.address.address);
+    const scriptpubkey = this.address.is_scripthash
+      ? this.scriptOutput?.scriptpubkey
+      : this.address.is_pubkey
+      ? (this.address.address.length === 66 ? '21' : '41') + this.address.address + 'ac'
+      : undefined;
+    const hash = this.address.is_scripthash ? this.address.address : undefined;
+    this.chainStats = new AddressStats(this.address.chain_stats, this.address.address, scriptpubkey, hash);
+    this.mempoolStats = new AddressStats(this.address.mempool_stats, this.address.address, scriptpubkey, hash);
+  }
+
+  get pqbFundedCount(): number {
+    if (this.scriptScheme !== 'pqb' || !this.chainStats || !this.mempoolStats) {
+      return 0;
+    }
+    return this.chainStats.funded_txo_count + this.mempoolStats.funded_txo_count;
+  }
+
+  private matchesOutput(output: Vout | null | undefined): boolean {
+    if (!output || !this.address) {
+      return false;
+    }
+    if (this.address.is_scripthash) {
+      if (this.scriptOutput?.scriptpubkey) {
+        return output.scriptpubkey === this.scriptOutput.scriptpubkey;
+      }
+      return !!output.scriptpubkey && scriptHash(output.scriptpubkey) === this.address.address;
+    }
+    if (this.address.is_pubkey) {
+      return output.scriptpubkey === (this.address.address.length === 66 ? '21' : '41') + this.address.address + 'ac';
+    }
+    return output.scriptpubkey_address === this.address.address;
+  }
+
+  private syncScriptOutput(transactions: Transaction[]): void {
+    const discovered = !this.scriptOutput;
+    if (discovered) {
+      this.scriptOutput = this.findScriptOutput(transactions, this.address.address);
+    }
+    if (this.scriptOutput) {
+      if (discovered && this.scriptOutput.scriptpubkey) {
+        this.websocketService.startTrackScriptPubkeys([this.scriptOutput.scriptpubkey]);
+      }
+      if (this.chainStats) {
+        this.chainStats.scriptpubkey = this.scriptOutput.scriptpubkey;
+      }
+      if (this.mempoolStats) {
+        this.mempoolStats.scriptpubkey = this.scriptOutput.scriptpubkey;
+      }
+      this.addressTypeInfo.processOutput(this.scriptOutput);
+      const nextScheme = this.scriptOutput.scriptpubkey_type !== 'op_return'
+        ? postQuantumScheme(this.scriptOutput.scriptpubkey)
+        : undefined;
+      if (discovered || nextScheme !== this.scriptScheme) {
+        this.scriptScheme = nextScheme;
+        this.addressTypeInfo = this.addressTypeInfo.clone();
+      }
+    }
+  }
+
+  private processTransactionsInputs(transactions: Transaction[], cloneOnChange: boolean = false): void {
+    const addressVin: Vin[] = [];
+    const vinIds: string[] = [];
+    for (const tx of transactions) {
+      tx.vin.forEach((v, index) => {
+        if (this.matchesOutput(v.prevout)) {
+          addressVin.push(v);
+          vinIds.push(`${tx.txid}:${index}`);
+        }
+      });
+    }
+    if (addressVin.length) {
+      this.addressTypeInfo.processInputs(addressVin, vinIds);
+      if (cloneOnChange) {
+        this.addressTypeInfo = this.addressTypeInfo.clone();
+      }
+    }
   }
 
   // On a script hash page, transactions are matched by the full script once it is known.
@@ -901,7 +1021,9 @@ export class AddressComponent implements OnInit, OnDestroy {
     this.mempoolTxSubscription.unsubscribe();
     this.mempoolRemovedTxSubscription.unsubscribe();
     this.blockTxSubscription.unsubscribe();
+    this.scriptPubkeyTxSubscription.unsubscribe();
     this.websocketService.stopTrackingAddress();
+    this.websocketService.stopTrackingScriptPubkeys();
     this.fragmentSubscription?.unsubscribe();
     this.networkChangeSubscription?.unsubscribe();
     this.accelerationsSubscription?.unsubscribe();
