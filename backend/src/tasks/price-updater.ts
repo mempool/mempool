@@ -314,7 +314,10 @@ class PriceUpdater {
     const existingPriceTimes = await PricesRepository.$getPricesTimes();
 
     // Insert MtGox weekly prices
-    const pricesJson: any[] = JSON.parse(fs.readFileSync(path.join(__dirname, 'mtgox-weekly.json')).toString());
+    const prodPath = path.join(__dirname, 'mtgox-weekly.json');
+    const devPath = path.join(__dirname, 'price-feeds/mtgox-weekly.json');
+    const mtgoxFilePath = fs.existsSync(prodPath) ? prodPath : devPath;
+    const pricesJson: any[] = JSON.parse(fs.readFileSync(mtgoxFilePath).toString());
     const prices = this.getEmptyPricesObj();
     let insertedCount: number = 0;
     for (const price of pricesJson) {
