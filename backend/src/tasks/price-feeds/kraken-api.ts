@@ -60,7 +60,7 @@ class KrakenApi implements PriceFeed {
         continue;
       }
 
-      const response = await query(this.urlHist.replace('{GRANULARITY}', '60') + currency);
+      const response = await query(this.urlHist.replace('{GRANULARITY}', type === 'hour' ? '60' : '1440') + currency);
       const pricesRaw = response ? response['result'][this.getTicker(currency)] : [];
 
       for (const price of pricesRaw) {
