@@ -178,3 +178,18 @@ export function computeVennLayout(
     },
   };
 }
+
+/**
+ * Denominator for the Venn percentages: the sum of the drawn regions only, so the
+ * shares shown add up to 100% whatever is left out of the diagram or hidden in the legend
+ */
+export function vennTotal(values: number[]): number {
+  return values.reduce(
+    (sum, value) => sum + (Number.isFinite(value) && value > 0 ? value : 0),
+    0
+  );
+}
+
+export function vennPercent(value: number, total: number): number {
+  return total > 0 && Number.isFinite(value) ? (value / total) * 100 : 0;
+}

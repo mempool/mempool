@@ -24,10 +24,14 @@ import { isMobile } from '@app/shared/common.utils';
 import {
   VennLabel,
   computeVennLayout,
+  vennPercent,
+  vennTotal,
 } from '@app/lightning/nodes-networks-share-chart/venn.utils';
 
 type Metric = 'nodes' | 'channels' | 'capacity';
 type Region = 'clearnet' | 'clearnetDarknet' | 'darknet' | 'unknown';
+// Unknown nodes announce no address, so they only have a row in the table
+type VennRegion = Exclude<Region, 'unknown'>;
 
 interface NetworkShare {
   nodes: number;
@@ -36,6 +40,7 @@ interface NetworkShare {
 }
 
 const METRICS: Metric[] = ['nodes', 'channels', 'capacity'];
+const VENN_REGIONS: VennRegion[] = ['clearnet', 'clearnetDarknet', 'darknet'];
 const LEGEND_STORAGE_KEY = 'nodes_networks_share_legend';
 
 @Component({
@@ -48,12 +53,7 @@ const LEGEND_STORAGE_KEY = 'nodes_networks_share_legend';
 export class NodesNetworksShareChartComponent implements OnInit, OnDestroy {
   @HostBinding('attr.dir') dir = 'ltr';
 
-  readonly regions: Region[] = [
-    'clearnet',
-    'clearnetDarknet',
-    'darknet',
-    'unknown',
-  ];
+  readonly regions = VENN_REGIONS;
   readonly metrics = METRICS;
   readonly colors: Record<Region, string> = {
     clearnet: '#FFB300',
@@ -67,11 +67,16 @@ export class NodesNetworksShareChartComponent implements OnInit, OnDestroy {
     darknet: $localize`Darknet Only (Tor, I2P, cjdns)`,
     unknown: $localize`:@@e5d8bb389c702588877f039d72178f219453a72d:Unknown`,
   };
-  readonly vennLabels: Record<Region, string> = {
+  // The legend drops the protocol list the table rows already show
+  readonly legendNames: Record<VennRegion, string> = {
+    clearnet: $localize`:@@lightning.clearnet-only-legend:Clearnet Only`,
+    clearnetDarknet: this.names.clearnetDarknet,
+    darknet: $localize`:@@lightning.darknet-only-legend:Darknet Only`,
+  };
+  readonly vennLabels: Record<VennRegion, string> = {
     clearnet: $localize`:@@lightning.clearnet-only:Clearnet only`,
     clearnetDarknet: $localize`:@@lightning.clearnet-and-darknet-both:Both`,
     darknet: $localize`:@@lightning.darknet-only:Darknet only`,
-    unknown: $localize`:@@e5d8bb389c702588877f039d72178f219453a72d:Unknown`,
   };
   readonly metricNames: Record<Metric, string> = {
     nodes: $localize`:@@lightning.nodes-count:Nodes`,
@@ -92,7 +97,10 @@ export class NodesNetworksShareChartComponent implements OnInit, OnDestroy {
 
   metric: Metric = 'nodes';
   shares: Record<Region, NetworkShare>;
-  percents: Record<Region, NetworkShare>;
+  percents: Record<VennRegion, NetworkShare>;
+  // Venn regions sorted by the selected metric, Unknown pinned last
+  tableRegions: Region[] = [...VENN_REGIONS, 'unknown'];
+  unknownNodesPercent = 0;
   legendSelected: Record<string, boolean>;
   hoveredRegion: Region | null = null;
 
@@ -116,12 +124,10 @@ export class NodesNetworksShareChartComponent implements OnInit, OnDestroy {
       $localize`:@@meta.description.lightning.network-shares:See how Lightning network nodes, channels and capacity are split between clearnet (IPv4, IPv6), darknet (Tor, I2P, cjdns) and nodes reachable on both.`
     );
 
-    // Unknown is not part of the diagram, so it starts unselected
     this.legendSelected = this.parseStoredLegend() ?? {
       [this.names.clearnet]: true,
       [this.names.clearnetDarknet]: true,
       [this.names.darknet]: true,
-      [this.names.unknown]: false,
     };
 
     this.radioGroupForm = this.formBuilder.group({ metric: this.metric });
@@ -137,6 +143,15 @@ export class NodesNetworksShareChartComponent implements OnInit, OnDestroy {
         tap((shares) => {
           this.shares = shares;
           this.percents = this.computePercents(shares);
+          // The note compares Unknown with all active nodes, not with the diagram
+          const allNodes = [...VENN_REGIONS, 'unknown'].reduce(
+            (sum, region) => sum + (shares[region]?.nodes ?? 0),
+            0
+          );
+          this.unknownNodesPercent = vennPercent(
+            shares.unknown?.nodes ?? 0,
+            allNodes
+          );
           this.isLoading = false;
         })
       ),
@@ -146,6 +161,7 @@ export class NodesNetworksShareChartComponent implements OnInit, OnDestroy {
     ]).pipe(
       tap(([, metric]) => {
         this.metric = metric;
+        this.tableRegions = this.sortTableRegions(metric);
         this.prepareChartOptions();
       }),
       map(() => this.shares),
@@ -153,28 +169,42 @@ export class NodesNetworksShareChartComponent implements OnInit, OnDestroy {
     );
   }
 
+  // Percentages are relative to the drawn regions only: Unknown and the legend selection never change them
   computePercents(
     shares: Record<Region, NetworkShare>
-  ): Record<Region, NetworkShare> {
-    const percents = {} as Record<Region, NetworkShare>;
-    for (const region of this.regions) {
+  ): Record<VennRegion, NetworkShare> {
+    const percents = {} as Record<VennRegion, NetworkShare>;
+    for (const region of VENN_REGIONS) {
       percents[region] = { nodes: 0, channels: 0, capacity: 0 };
     }
     for (const metric of METRICS) {
-      const total = this.regions.reduce(
-        (sum, region) => sum + (shares[region]?.[metric] ?? 0),
-        0
+      const total = vennTotal(
+        VENN_REGIONS.map((region) => shares[region]?.[metric] ?? 0)
       );
-      for (const region of this.regions) {
-        percents[region][metric] =
-          total > 0 ? ((shares[region]?.[metric] ?? 0) / total) * 100 : 0;
+      for (const region of VENN_REGIONS) {
+        percents[region][metric] = vennPercent(
+          shares[region]?.[metric] ?? 0,
+          total
+        );
       }
     }
     return percents;
   }
 
+  // Array.prototype.sort is stable, so ties keep the legend order
+  sortTableRegions(metric: Metric): Region[] {
+    const valueOf = (region: VennRegion): number =>
+      this.shares?.[region]?.[metric] ?? 0;
+    return [
+      ...[...VENN_REGIONS].sort((a, b) => valueOf(b) - valueOf(a)),
+      'unknown',
+    ];
+  }
+
   isRegionSelected(region: Region): boolean {
-    return this.legendSelected[this.names[region]] !== false;
+    return (
+      region !== 'unknown' && this.legendSelected[this.names[region]] !== false
+    );
   }
 
   formatValue(value: number, metric: Metric): string {
@@ -195,7 +225,7 @@ export class NodesNetworksShareChartComponent implements OnInit, OnDestroy {
     const mobile = isMobile();
     const legendSpace = mobile ? 70 : 50;
 
-    const regionSeries = (region: Region) => ({
+    const regionSeries = (region: VennRegion) => ({
       name: this.names[region],
       type: 'custom',
       coordinateSystem: 'none',
@@ -205,10 +235,6 @@ export class NodesNetworksShareChartComponent implements OnInit, OnDestroy {
         focus: 'series',
       },
       renderItem: (params, api) => {
-        // Unknown nodes announce no address: they are in the legend and the table, not in the diagram
-        if (region === 'unknown') {
-          return null;
-        }
         const layout = computeVennLayout(
           {
             x: 0,
@@ -296,6 +322,11 @@ export class NodesNetworksShareChartComponent implements OnInit, OnDestroy {
           },
           icon: 'roundRect',
         })),
+        // Series keep the full names, which are also the keys of the saved legend selection
+        formatter: (name: string): string =>
+          this.legendNames[
+            this.regions.find((region) => this.names[region] === name)
+          ] ?? name,
         selected: this.legendSelected,
       },
       tooltip: {
@@ -330,18 +361,25 @@ export class NodesNetworksShareChartComponent implements OnInit, OnDestroy {
   }
 
   // getValue() returns '' when storage is unavailable (and in SSR); a corrupt or unexpected
-  // saved value falls back to the default legend instead of breaking the page
+  // saved value falls back to the default legend instead of breaking the page. Only the drawn
+  // regions are kept, so an Unknown entry saved by an older version is dropped
   private parseStoredLegend(): Record<string, boolean> | null {
+    let legend;
     try {
-      const legend = JSON.parse(
+      legend = JSON.parse(
         this.storageService.getValue(LEGEND_STORAGE_KEY) || 'null'
       );
-      return legend && typeof legend === 'object' && !Array.isArray(legend)
-        ? legend
-        : null;
     } catch {
       return null;
     }
+    if (!legend || typeof legend !== 'object' || Array.isArray(legend)) {
+      return null;
+    }
+    const selected: Record<string, boolean> = {};
+    for (const region of VENN_REGIONS) {
+      selected[this.names[region]] = legend[this.names[region]] !== false;
+    }
+    return selected;
   }
 
   onChartInit(ec): void {
@@ -374,7 +412,12 @@ export class NodesNetworksShareChartComponent implements OnInit, OnDestroy {
   }
 
   onRowHover(region: Region, hovered: boolean): void {
+    // Unknown is not drawn, so its row has nothing to highlight
+    if (region === 'unknown') {
+      return;
+    }
     this.hoveredRegion = hovered ? region : null;
+    // Rows are sorted by the metric, so find the series by region rather than by row position
     this.chartInstance?.dispatchAction({
       type: hovered ? 'highlight' : 'downplay',
       seriesIndex: this.regions.indexOf(region),

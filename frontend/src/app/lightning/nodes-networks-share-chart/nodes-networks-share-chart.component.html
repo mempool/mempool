@@ -80,6 +80,16 @@
       </div>
     </div>
 
+    <p
+      class="unknown-note text-center small"
+      *ngIf="!isLoading && shares"
+      i18n="lightning.network-shares-unknown-note"
+    >
+      {{ shares.unknown.nodes | number }} active nodes ({{
+        unknownNodesPercent | number: '1.1-1'
+      }}% of all active nodes) don't announce an address and are not shown.
+    </p>
+
     <table class="table table-borderless" *ngIf="shares$ | async as shares">
       <thead>
         <tr>
@@ -95,7 +105,7 @@
       </thead>
       <tbody>
         <tr
-          *ngFor="let region of regions"
+          *ngFor="let region of tableRegions"
           [class.inactive]="!isRegionSelected(region)"
           [class.hovered]="region === hoveredRegion"
           (mouseenter)="onRowHover(region, true)"
