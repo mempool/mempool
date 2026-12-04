@@ -564,6 +564,37 @@ class PricesRepository {
       return null;
     }
   }
+
+  public async $getTimesMissingGranularityAndSource(): Promise<{granularity: number[], source: number[]}> {
+    try {
+      const [rows]: any[] = await DB.query(`
+        SELECT UNIX_TIMESTAMP(time) AS time, granularity, source 
+        FROM prices 
+        WHERE granularity IS NULL OR source IS NULL 
+        ORDER BY time
+      `);
+
+      if (rows.length > 0) {
+        const result: {granularity: number[], source: number[]} = {
+          granularity: [],
+          source: []
+        };
+
+        for (const row of rows) {
+          if (row.granularity === null) {
+            result.granularity.push(row.time);
+          }
+          if (row.source === null) {
+            result.source.push(row.time);
+          }
+        }
+        return result;
+      }
+    } catch (e) {
+      logger.err(`Couldn't get times from prices missing granularity and source from the db. Reason: ${e instanceof Error ? e.message : e}`);
+    }
+    return { granularity: [], source: [] };
+  }
 }
 
 export default new PricesRepository();

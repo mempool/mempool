@@ -277,11 +277,10 @@ class PriceUpdater {
     if (config.DATABASE.ENABLED === true && this.cyclePosition === 0) {
       // Save everything in db
       try {
-        const p = 60 * 60 * 1000; // milliseconds in an hour
-        const nowRounded = new Date(Math.round(new Date().getTime() / p) * p); // https://stackoverflow.com/a/28037042
-        await PricesRepository.$savePrices(nowRounded.getTime() / 1000, this.latestPrices);
+        const now = Math.floor(new Date().getTime() / 1000);
+        await PricesRepository.$savePrices(now - now % 3600, this.latestPrices);
       } catch (e) {
-        logger.err(`Cannot save latest prices into db. Trying again in 5 minutes. Reason: ${(e instanceof Error ? e.message : e)}`);
+        logger.err(`Cannot save latest prices into db. The next historical backfill will fill this hour. Reason: ${(e instanceof Error ? e.message : e)}`);
       }
     }
 
