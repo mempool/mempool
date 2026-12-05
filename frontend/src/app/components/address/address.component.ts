@@ -800,6 +800,17 @@ export class AddressComponent implements OnInit, OnDestroy {
     if (this.scriptScheme !== 'pqb-v1' || !this.chainStats || !this.mempoolStats) {
       return 0;
     }
+    if (this.address?.electrum) {
+      let count = 0;
+      for (const tx of this.transactions ?? []) {
+        for (const vout of tx.vout) {
+          if (this.matchesOutput(vout)) {
+            count++;
+          }
+        }
+      }
+      return count;
+    }
     return this.chainStats.funded_txo_count + this.mempoolStats.funded_txo_count;
   }
 
