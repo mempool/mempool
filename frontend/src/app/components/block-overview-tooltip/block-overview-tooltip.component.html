@@ -98,7 +98,7 @@
           <div class="tags mt-2" [class.any-mode]="filterMode === 'or'">
             <span *ngIf="!auditEnabled && tx && (tx.status === 'accelerated' || tx.acc || acceleration)" class="badge badge-accelerated" i18n="transaction.audit.accelerated">Accelerated</span>
             <ng-container *ngFor="let filter of filters;">
-              <span class="btn badge filter-tag" [class.matching]="activeFilters[filter.key]">{{ filter.label }}</span>
+              <span class="btn badge filter-tag" [class.matching]="activeFilters[filter.key]"><fa-icon *ngIf="filter.faIcon" [icon]="['fas', filter.faIcon]" [fixedWidth]="true"></fa-icon>{{ filter.label }}</span>
             </ng-container>
           </div>
         </td>

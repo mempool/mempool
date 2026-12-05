@@ -97,6 +97,15 @@ const routes: Routes = [
         }
       },
       {
+        path: 'scripthash/:id',
+        children: [],
+        component: AddressComponent,
+        data: {
+          ogImage: true,
+          networkSpecific: true,
+        }
+      },
+      {
         path: 'wallet/:wallet',
         children: [],
         component: WalletComponent,

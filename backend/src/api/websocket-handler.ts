@@ -869,7 +869,7 @@ class WebsocketHandler {
             // txs may be missing prevouts in non-esplora backends
             // so fetch the full transactions now
             const fullTransactions = (config.MEMPOOL.BACKEND !== 'esplora') ? await this.getFullTransactions(newTransactions) : newTransactions;
-            if (fullTransactions?.length) {
+            if (fullTransactions?.length || removedTransactions?.length) {
               spkMap[spk] = {
                 mempool: fullTransactions,
                 confirmed: [],
@@ -1276,6 +1276,14 @@ class WebsocketHandler {
           for (const spk of client['track-scriptpubkeys'] || []) {
             const fullTransactions = Array.from(addressCache[spk as string]?.values() || []);
             if (fullTransactions?.length) {
+              fullTransactions.forEach((tx) => {
+                tx.status = {
+                  confirmed: true,
+                  block_height: block.height,
+                  block_hash: block.id,
+                  block_time: block.timestamp,
+                };
+              });
               spkMap[spk] = {
                 mempool: [],
                 confirmed: fullTransactions,

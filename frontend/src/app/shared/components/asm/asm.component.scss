@@ -61,3 +61,10 @@
 	margin-left: 4px;
 	margin-right: -4px;
 }
+
+.marker {
+	display: block;
+	color: var(--transparent-fg);
+	user-select: none;
+	word-break: normal;
+}
