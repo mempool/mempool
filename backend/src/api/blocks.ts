@@ -703,6 +703,7 @@ class Blocks {
   public async $generateFlagValuesDatabase(): Promise<void> {
     const MAX_BLOCKS_PERQUERY = 144;
     const INDEX_ACCELERATIONS = config.MEMPOOL.NETWORK === 'mainnet' && config.MEMPOOL_SERVICES.ACCELERATIONS;
+    const canReclassify = Common.gogglesIndexingEnabled() && config.MEMPOOL.BACKEND === 'esplora';
     if (this.indexingFlagValues) {
       return;
     }
@@ -759,7 +760,7 @@ class Blocks {
       }
       let upToDateBucketsCount = 0;
       for (const version of indexedBuckets.values()) {
-        if (version >= TARGET_FLAG_VALUES_VERSION) {
+        if (!canReclassify || version >= TARGET_FLAG_VALUES_VERSION) {
           upToDateBucketsCount++;
         }
       }
@@ -781,7 +782,7 @@ class Blocks {
         const shortOnAccFlags = totalAccFlagsPerBucket !== undefined && accFlagCountInBucket < nAccelerations;
         const indexedVersion = indexedBuckets.get(bucketStart);
         const isBucketIndexed = indexedVersion !== undefined;
-        const isOutdatedVersion = isBucketIndexed && indexedVersion < TARGET_FLAG_VALUES_VERSION;
+        const isOutdatedVersion = canReclassify && isBucketIndexed && indexedVersion < TARGET_FLAG_VALUES_VERSION;
         let isBucketIndexedAndShortInAcc = false;
 
         if (isBucketIndexed) {

@@ -1,3 +1,4 @@
+import config from '../../config';
 import { TransactionFlags } from '../../mempool.interfaces';
 
 jest.useFakeTimers();
@@ -63,9 +64,12 @@ jest.mock('../../repositories/BlocksSummariesRepository', () => ({
   },
 }));
 
+const gogglesIndexingEnabled = jest.fn(() => true);
+
 jest.mock('../../api/common', () => ({
   Common: {
     blocksSummariesIndexingEnabled: jest.fn(() => true),
+    gogglesIndexingEnabled: () => gogglesIndexingEnabled(),
     isLiquid: jest.fn(() => false),
     sleep$: jest.fn(async () => undefined),
   },
@@ -74,11 +78,19 @@ jest.mock('../../api/common', () => ({
 const blocks = require('../../api/blocks').default;
 
 describe('flag_values versioned rebuild', () => {
+  const originalBackend = config.MEMPOOL.BACKEND;
+
   beforeEach(() => {
     mockFlagValues.clear();
     mockSummaries.clear();
     jest.clearAllMocks();
+    config.MEMPOOL.BACKEND = 'esplora';
+    gogglesIndexingEnabled.mockReturnValue(true);
     blocks.indexingFlagValues = false;
+  });
+
+  afterEach(() => {
+    config.MEMPOOL.BACKEND = originalBackend;
   });
 
   test('rebuilds version-0 buckets after summaries are reclassified even across restarts', async () => {
@@ -130,5 +142,59 @@ describe('flag_values versioned rebuild', () => {
     await blocks.$generateFlagValuesDatabase();
     expect($updateFlagValues).not.toHaveBeenCalled();
     expect($saveBatchFlagValues).not.toHaveBeenCalled();
+  });
+
+  test('skips version-0 rebuilds without poisoning versions when reclassification cannot run, while still indexing new buckets', async () => {
+    // Heights 0..8 are version 1; height 9 was reset to version 0 by migration; height 10 is a newly mined block at version 1.
+    for (let h = 0; h <= 8; h++) {
+      mockFlagValues.set(`1:${h}`, { version: 1, flags: { '0': { txCount: 1, vSizeTotal: 200 } } });
+      mockSummaries.set(h, { version: 2, flags: 0n, timestamp: 1700000000 + h * 600 });
+    }
+    mockFlagValues.set('1:9', { version: 0, flags: { '0': { txCount: 1, vSizeTotal: 200 } } });
+    mockSummaries.set(9, { version: 0, flags: 0n, timestamp: 1700005400 });
+    mockSummaries.set(10, { version: 1, flags: TransactionFlags.post_quantum, timestamp: 1700006000 });
+
+    // Non-Esplora backend: skips outdated bucket 9 (no DB query, version stays 0), still indexes new bucket 10.
+    config.MEMPOOL.BACKEND = 'electrum';
+    await blocks.$generateFlagValuesDatabase();
+
+    expect($getSummariesBetweenHeights).toHaveBeenCalledTimes(1);
+    expect($getSummariesBetweenHeights).toHaveBeenCalledWith(10, 9);
+    expect($saveBatchFlagValues).toHaveBeenCalledTimes(1);
+    expect($saveBatchFlagValues).toHaveBeenCalledWith(
+      1,
+      10,
+      { [TransactionFlags.post_quantum.toString()]: { txCount: 1, vSizeTotal: 200 } },
+      1700006000,
+      1,
+    );
+    expect($updateFlagValues).not.toHaveBeenCalled();
+    expect(mockFlagValues.get('1:9')?.version).toBe(0);
+
+    // Esplora with GOGGLES_INDEXING disabled: also skips outdated bucket 9 without querying it.
+    config.MEMPOOL.BACKEND = 'esplora';
+    gogglesIndexingEnabled.mockReturnValue(false);
+    jest.clearAllMocks();
+    await blocks.$generateFlagValuesDatabase();
+
+    expect($getSummariesBetweenHeights).not.toHaveBeenCalled();
+    expect($updateFlagValues).not.toHaveBeenCalled();
+    expect(mockFlagValues.get('1:9')?.version).toBe(0);
+
+    // Switching to Esplora + GOGGLES_INDEXING enabled later rebuilds bucket 9 once its summary is reclassified.
+    gogglesIndexingEnabled.mockReturnValue(true);
+    mockSummaries.set(9, { version: 2, flags: TransactionFlags.post_quantum, timestamp: 1700005400 });
+    jest.clearAllMocks();
+    await blocks.$generateFlagValuesDatabase();
+
+    expect($updateFlagValues).toHaveBeenCalledTimes(1);
+    expect($updateFlagValues).toHaveBeenCalledWith(
+      1,
+      9,
+      { [TransactionFlags.post_quantum.toString()]: { txCount: 1, vSizeTotal: 200 } },
+      1700005400,
+      1,
+    );
+    expect(mockFlagValues.get('1:9')?.version).toBe(1);
   });
 });

@@ -51,13 +51,17 @@ export class AddressLabelsComponent implements OnChanges {
     this.label = `Channel ${type}: ${leftNodeName} <> ${rightNodeName}`;
   }
 
+  private isLiquidNetwork(): boolean {
+    return this.network === 'liquid' || this.network === 'liquidtestnet';
+  }
+
   handleAddress() {
     if (this.address?.scripts.size) {
       const script = this.address?.scripts.values().next().value;
       if (script.template?.label) {
         this.label = script.template.label;
         this.tooltip = script.template.tooltip;
-        this.faq = script.template.faq;
+        this.faq = this.isLiquidNetwork() ? undefined : script.template.faq;
       }
     }
   }
@@ -69,7 +73,7 @@ export class AddressLabelsComponent implements OnChanges {
       if (script.template?.label) {
         this.label = script.template.label;
         this.tooltip = script.template.tooltip;
-        this.faq = script.template.faq;
+        this.faq = this.isLiquidNetwork() ? undefined : script.template.faq;
       }
     }
   }
@@ -81,7 +85,7 @@ export class AddressLabelsComponent implements OnChanges {
       if (script.template?.label) {
         this.label = script.template.label;
         this.tooltip = script.template.tooltip;
-        this.faq = script.template.faq;
+        this.faq = this.isLiquidNetwork() ? undefined : script.template.faq;
       }
     }
   }
