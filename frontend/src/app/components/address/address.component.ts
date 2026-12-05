@@ -822,17 +822,26 @@ export class AddressComponent implements OnInit, OnDestroy {
       return 0;
     }
     if (this.address?.electrum) {
-      let count = 0;
+      const fundedOutpoints = new Set<string>();
       for (const tx of this.transactions ?? []) {
-        for (const vout of tx.vout) {
+        for (const [index, vout] of tx.vout.entries()) {
           if (this.matchesOutput(vout)) {
-            count++;
+            fundedOutpoints.add(`${tx.txid}:${index}`);
+          }
+        }
+        for (const vin of tx.vin) {
+          if (this.matchesOutput(vin.prevout)) {
+            fundedOutpoints.add(`${vin.txid}:${vin.vout}`);
           }
         }
       }
-      return count;
+      return fundedOutpoints.size;
     }
     return this.chainStats.funded_txo_count + this.mempoolStats.funded_txo_count;
+  }
+
+  get pqbFundedCountIsLowerBound(): boolean {
+    return !!this.address?.electrum && !this.fullyLoaded;
   }
 
   private matchesOutput(output: Vout | null | undefined): boolean {

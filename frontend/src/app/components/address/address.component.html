@@ -22,7 +22,11 @@
 
   <ng-template [ngIf]="!isLoadingAddress && !error">
     @if (pqbFundedCount > 1) {
-      <div class="alert alert-mempool" role="alert" i18n="address.pqb-reuse">This PQB lock was paid {{ pqbFundedCount }} times. Its secrets are one-time: spending it a second time publishes another set and lowers its hash-based security from about 64 to about 45 Grover bits.</div>
+      @if (pqbFundedCountIsLowerBound) {
+        <div class="alert alert-mempool" role="alert" i18n="address.pqb-reuse-at-least">This PQB lock was paid at least {{ pqbFundedCount }} times. Its secrets are one-time: spending it a second time publishes another set and lowers its hash-based security from about 64 to about 45 Grover bits.</div>
+      } @else {
+        <div class="alert alert-mempool" role="alert" i18n="address.pqb-reuse">This PQB lock was paid {{ pqbFundedCount }} times. Its secrets are one-time: spending it a second time publishes another set and lowers its hash-based security from about 64 to about 45 Grover bits.</div>
+      }
     }
     <div class="box">
 
