@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, ChangeDetectorRef, Component, Inject, Input, LOCALE_ID, OnChanges, OnDestroy, OnInit, SimpleChanges } from '@angular/core';
-import { EChartsOption } from '@app/graphs/echarts';
+import { EChartsOption, echarts } from '@app/graphs/echarts';
 import { BehaviorSubject, Observable, Subscription, combineLatest } from 'rxjs';
 import { tap } from 'rxjs/operators';
 import { AddressTxSummary } from '@interfaces/electrs.interface';
@@ -314,7 +314,7 @@ export class TreasuriesGraphComponent implements OnInit, OnChanges, OnDestroy {
                 const marker = `<span style="display:inline-block;margin-right:4px;border-radius:10px;width:10px;height:10px;background-color:${markerColor};"></span>`;
 
                 tooltip += `<div style="display: flex; justify-content: space-between;">
-                  <span style="text-align: left; margin-right: 10px;">${marker} ${treasury.name || treasury.enterprise || treasury.wallet}:</span>
+                  <span style="text-align: left; margin-right: 10px;">${marker} ${echarts.format.encodeHTML(treasury.name || treasury.enterprise || treasury.wallet)}:</span>
                   <span style="text-align: right;">${this.formatBTC(balance)}</span>
                 </div>`;
               }
