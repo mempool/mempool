@@ -1,0 +1,706 @@
+:host {
+  display: block;
+  outline: none;
+}
+
+@mixin no-scrollbar {
+  scrollbar-width: none;
+
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+// same header as the other transaction page sections (transaction.component.scss)
+.subtitle-block {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+
+  .title h2 {
+    line-height: 1;
+    margin: 0;
+    padding-bottom: 5px;
+  }
+
+  .title-buttons .btn {
+    margin: 0 0 8px 8px;
+  }
+}
+
+.debugger {
+  display: flex;
+  gap: 16px;
+}
+
+// the script pane sets the height (the stack pane stretches to it), so stepping never changes the section's height
+.script-wrap,
+.stack-pane {
+  background: var(--stat-box-bg);
+  border-radius: 4px;
+}
+
+.pane-wrap {
+  position: relative;
+  overflow: hidden;
+}
+
+.script-wrap {
+  flex: 2;
+  min-width: 0;
+}
+
+.script-pane {
+  position: relative;
+  min-height: 200px; // room for the tooltip
+  max-height: 430px; // a whole P2PKH or P2WPKH (the tallest common scripts, 394 / 428px with the END chip) fits without scrolling
+  overflow: auto;
+  @include no-scrollbar;
+
+  svg {
+    display: block;
+    user-select: none; // blocks, chips and box labels are click targets, not text
+  }
+}
+
+// scrollbars are hidden; the content itself fades out at an edge while there's more past it,
+// with a scroll-driven mask like the goggles filters (block-filters.component.scss)
+@property --fade-top {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --fade-bottom {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@keyframes fade-top {
+  to { --fade-top: 40px; }
+}
+
+@keyframes fade-bottom {
+  from { --fade-bottom: 40px; }
+}
+
+@supports (animation-timeline: scroll()) {
+  .fade-edges {
+    mask-image: linear-gradient(to bottom, transparent 0, #000 var(--fade-top), #000 calc(100% - var(--fade-bottom)), transparent 100%);
+    animation: fade-top linear both, fade-bottom linear both;
+    animation-timeline: scroll(self block);
+    animation-range: 0 40px, calc(100% - 40px) 100%;
+    animation-duration: 1ms;
+  }
+}
+
+.stack-pane {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 8px 10px;
+}
+
+.pane-title {
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.stack-wrap {
+  flex: 1;
+  min-height: 0;
+  margin-top: 6px;
+}
+
+.stack-scroll {
+  position: absolute; // out of the flow, so the stack never grows the pane
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  overflow-x: hidden;
+  overflow-y: auto;
+  @include no-scrollbar;
+}
+
+// sits at the bottom while it fits; when it overflows it scrolls from the top, so the top of the stack stays in view
+.stack-columns {
+  margin-top: auto;
+  display: flex;
+  align-items: flex-start; // tops line up, so both stack tops stay in view when one column overflows
+  gap: 12px;
+  padding: 4px; // room for the read-group outline
+}
+
+.stack-column {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.column-title {
+  font-size: 11px;
+  color: var(--grey);
+}
+
+// a button, so values can be expanded from the keyboard (Enter / Space)
+.stack-item {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  text-align: left;
+  padding: 4px 8px;
+  border-radius: 3px;
+  background: var(--active-bg);
+  border: 1px solid transparent;
+  font-family: monospace;
+  font-size: 12px;
+  color: var(--tooltip-grey);
+  white-space: nowrap;
+  cursor: pointer;
+
+  app-truncate {
+    min-width: 0;
+  }
+
+  .item-icon {
+    flex-shrink: 0;
+    margin-right: 6px;
+    color: var(--grey);
+  }
+
+  .empty {
+    color: var(--grey);
+    font-style: italic;
+  }
+
+  &.expanded {
+    white-space: normal;
+    word-break: break-all;
+  }
+
+  // about to be added: pulses until the op runs
+  &.pending {
+    animation: pulse 1.4s ease-in-out infinite;
+  }
+
+  &.valid {
+    border-color: var(--green);
+    color: var(--green);
+  }
+}
+
+// about to be used: outlined in the colour of the opcode that uses them
+.read-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  outline: 2px solid color-mix(in srgb, var(--op-color, var(--fg)) 70%, white);
+  outline-offset: 2px;
+  border-radius: 3px;
+  margin: 4px 0;
+
+  // the op removes them without adding anything (DROP, VERIFY, …)
+  &.leaving .stack-item {
+    background: color-mix(in srgb, var(--red) 18%, var(--active-bg));
+  }
+}
+
+.more-below {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  padding: 0;
+  border: none;
+  background: none;
+  text-align: center;
+  font-size: 11px;
+  color: var(--grey);
+  pointer-events: none;
+
+  // part of the stack isn't drawn: clicking draws it
+  &.expandable {
+    pointer-events: auto;
+    cursor: pointer;
+
+    &:hover {
+      color: var(--fg);
+    }
+  }
+}
+
+.block {
+  opacity: 0.5;
+  cursor: pointer;
+  transition: opacity 0.1s, filter 0.2s;
+
+  &:hover {
+    opacity: 0.8;
+  }
+
+  &.not-executed {
+    opacity: 0.25;
+
+    &:hover {
+      opacity: 0.45;
+    }
+  }
+
+  &.current {
+    opacity: 1;
+    filter: drop-shadow(0 0 6px color-mix(in srgb, var(--op-color) 85%, white));
+  }
+
+  // an op that won't run stays dim even when it's the current step: no glow (the ▶ marker and the tooltip badge still point at it)
+  &.current.not-executed {
+    opacity: 0.25;
+    filter: none;
+  }
+
+  &.current.error {
+    filter: drop-shadow(0 0 6px var(--red));
+  }
+
+  text {
+    pointer-events: none;
+  }
+}
+
+.code {
+  --indent: 2ch;
+  position: relative;
+  font-family: monospace;
+  line-height: var(--line-h);
+  color: var(--fg);
+  user-select: text;
+}
+
+.code-window {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+}
+
+.line {
+  display: flex;
+  align-items: center;
+  height: var(--line-h);
+  padding-right: 12px;
+  white-space: nowrap;
+  box-shadow: inset 2px 0 0 transparent;
+
+  &.current {
+    background: color-mix(in srgb, var(--info) 10%, transparent);
+    box-shadow: inset 2px 0 0 var(--info);
+  }
+
+  &.current.error {
+    background: color-mix(in srgb, var(--red) 12%, transparent);
+    box-shadow: inset 2px 0 0 var(--red);
+  }
+
+  &.not-executed > :not(.line-number, .fold-column, .hint-slot) {
+    opacity: 0.35;
+  }
+
+  button {
+    padding: 0;
+    border: none;
+    background: none;
+    font: inherit;
+    color: inherit;
+    cursor: pointer;
+    user-select: none;
+  }
+}
+
+.line-number {
+  flex: none;
+  width: calc(var(--gutter-ch) * 1ch + 20px);
+  padding-right: 8px !important;
+  text-align: right;
+  color: var(--grey);
+  user-select: none;
+
+  &:is(button):hover {
+    color: var(--info);
+  }
+}
+
+.line.current .line-number {
+  color: var(--fg);
+}
+
+.fold-column {
+  flex: none;
+  width: 2ch;
+  user-select: none;
+}
+
+.fold-toggle {
+  width: 100%;
+  color: var(--grey) !important;
+
+  &:hover {
+    color: var(--fg) !important;
+  }
+}
+
+// one guide per level, drawn at the left of each level's width
+.indent {
+  flex: none;
+  align-self: stretch;
+  width: calc(var(--level) * var(--indent));
+  background: repeating-linear-gradient(to right, color-mix(in srgb, var(--grey) 35%, transparent) 0 1px, transparent 1px var(--indent));
+}
+
+.code-text {
+  flex: none;
+}
+
+.op-name {
+  font-weight: 700;
+  color: color-mix(in srgb, var(--op-color) 65%, var(--fg));
+
+  &.empty {
+    font-weight: normal;
+    font-style: italic;
+    color: var(--grey);
+  }
+}
+
+.data {
+  color: var(--transparent-fg);
+}
+
+.expand {
+  padding: 0 0.5ch;
+  color: var(--info);
+  cursor: pointer;
+}
+
+.comment {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--grey);
+  font-style: italic;
+  user-select: none;
+}
+
+.code-text + .comment {
+  margin-left: 2ch;
+}
+
+.fold-line:hover {
+  color: var(--fg);
+}
+
+.step-line {
+  font-weight: 700;
+  color: var(--grey) !important;
+
+  &.valid {
+    color: var(--green) !important;
+  }
+
+  &.invalid {
+    color: var(--red) !important;
+  }
+}
+
+// takes the room the line has left in the pane without widening the code, so the hint is cut instead of scrolling
+.hint-slot {
+  display: flex;
+  flex: 1 1 0;
+  width: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.hint {
+  min-width: 0;
+  margin-left: 3ch;
+  padding: 0 8px;
+  border-radius: 3px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font: 12px/20px var(--bs-body-font-family);
+  color: var(--transparent-fg);
+  background: color-mix(in srgb, var(--fg) 8%, transparent);
+  user-select: none;
+}
+
+.hex-block {
+  .segment-hit {
+    fill: transparent;
+  }
+
+  text {
+    font-family: monospace;
+    font-size: var(--hex-font, 16px);
+    font-weight: normal;
+    fill: var(--fg);
+
+    &.segment-prefix {
+      font-weight: 700;
+      fill: color-mix(in srgb, var(--op-color) 70%, var(--fg));
+    }
+
+    &.segment-elided,
+    &.segment-empty {
+      font-style: italic;
+    }
+  }
+}
+
+.pane-controls {
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  z-index: 1;
+  display: flex;
+  gap: 4px;
+}
+
+// handover and end steps
+.chip {
+  cursor: pointer;
+  opacity: 0.6;
+  transition: opacity 0.1s, filter 0.2s;
+  --chip-color: var(--grey);
+
+  &.chip-valid { --chip-color: var(--green); }
+  &.chip-invalid { --chip-color: var(--red); }
+
+  &:hover { opacity: 0.85; }
+
+  &.current {
+    opacity: 1;
+    filter: drop-shadow(0 0 6px color-mix(in srgb, var(--chip-color) 85%, white));
+  }
+
+  rect {
+    fill: var(--active-bg);
+    stroke: var(--chip-color);
+    stroke-width: 1.5;
+  }
+
+  text {
+    font-size: 12px;
+    font-weight: 700;
+    fill: color-mix(in srgb, var(--chip-color) 70%, white);
+    pointer-events: none;
+  }
+}
+
+// program counter of the hex view: points at the next opcode and slides between them
+.pc {
+  fill: var(--fg);
+  transition: transform 0.2s ease;
+  pointer-events: none;
+}
+
+@keyframes pulse {
+  0%, 100% { opacity: 0.25; }
+  50% { opacity: 0.6; }
+}
+
+@keyframes enter-push {
+  from { opacity: 0.5; transform: translateY(-6px); }
+}
+
+@keyframes enter-move {
+  from { opacity: 0.6; transform: translateY(calc(var(--from, 0) * (100% + 4px))); }
+}
+
+@keyframes enter-replace {
+  from { opacity: 0; transform: scale(0.92); }
+}
+
+@keyframes enter-alt-left {
+  from { opacity: 0.6; transform: translateX(calc(-100% - 12px)); }
+}
+
+@keyframes enter-alt-right {
+  from { opacity: 0.6; transform: translateX(calc(100% + 12px)); }
+}
+
+@keyframes exit {
+  from { opacity: 1; max-height: 40px; }
+  to { opacity: 0; max-height: 0; padding-top: 0; padding-bottom: 0; margin-bottom: -4px; border-width: 0; }
+}
+
+@keyframes card-in {
+  from { opacity: 0; }
+}
+
+@keyframes shake {
+  0%, 100% { transform: none; }
+  25% { transform: translateX(-3px); }
+  75% { transform: translateX(3px); }
+}
+
+@keyframes valid-pulse {
+  from { box-shadow: 0 0 0 0 color-mix(in srgb, var(--green) 60%, transparent); }
+  to { box-shadow: 0 0 0 8px transparent; }
+}
+
+// one-off transitions, only when stepping one op forward
+:host(.animate) {
+  .stack-item {
+    &.enter-push { animation: enter-push 0.2s ease-out; }
+    &.enter-move { animation: enter-move 0.25s ease-out; }
+    // replace (HASH160, CHECKSIG, …): the inputs collapse first, then the result appears in their place
+    &.enter-replace { animation: enter-replace 0.25s ease-out 0.15s both; }
+    &.enter-alt-left { animation: enter-alt-left 0.25s ease-out; }
+    &.enter-alt-right { animation: enter-alt-right 0.25s ease-out; }
+    &.exiting { animation: exit 0.25s ease-in forwards; overflow: hidden; }
+    &.valid { animation: valid-pulse 0.6s ease-out; }
+    &.enter-replace.valid { animation: enter-replace 0.25s ease-out 0.15s both, valid-pulse 0.6s ease-out 0.4s; }
+  }
+
+  .block.current.error,
+  .line.current.error .code-text {
+    animation: shake 0.3s ease;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :host * {
+    animation: none !important;
+    transition: none !important;
+  }
+
+  .stack-item.pending {
+    opacity: 0.4;
+  }
+
+  .stack-item.exiting {
+    display: none;
+  }
+}
+
+.section-box {
+  .box-border {
+    fill: none;
+    stroke: var(--grey);
+    stroke-width: 1;
+    stroke-dasharray: 6 4;
+  }
+
+  .box-label-bg {
+    fill: var(--stat-box-bg);
+  }
+
+  .box-label {
+    font-size: 12px;
+    font-weight: 700;
+    fill: var(--fg);
+  }
+}
+
+.debugger-tooltip {
+  background: color-mix(in srgb, var(--active-bg) 95%, transparent);
+  border-radius: 4px;
+  box-shadow: 1px 1px 10px rgba(0, 0, 0, 0.5);
+  color: var(--tooltip-grey);
+  padding: 8px 12px;
+  font-size: 13px;
+  position: absolute;
+  width: max-content;
+  max-width: min(300px, max(160px, var(--room, 300px)));
+  user-select: text; // so hex values and descriptions can be copied
+
+  &.mobile {
+    position: static;
+    width: auto;
+    max-width: none;
+  }
+
+  // the hover card of a code line: shown after a short rest on the name, and never under the pointer's way
+  &.card {
+    z-index: 2;
+    pointer-events: none;
+    user-select: none;
+    animation: card-in 0.1s ease 0.25s both;
+  }
+
+  .tooltip-title {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding-bottom: 6px;
+    margin-bottom: 6px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+
+    &:last-child {
+      padding-bottom: 0;
+      margin-bottom: 0;
+      border-bottom: none;
+    }
+
+    &.valid {
+      color: var(--green);
+    }
+
+    &.invalid {
+      color: var(--red);
+    }
+  }
+
+  .not-executed-badge {
+    font-size: 0.75em;
+    background: rgba(255, 255, 255, 0.12);
+    color: white;
+    border-radius: 3px;
+    padding: 1px 6px;
+  }
+
+  .tooltip-hex {
+    font-family: monospace;
+    font-size: 12px;
+    word-break: break-all;
+  }
+
+  .tooltip-error {
+    color: var(--red);
+  }
+
+  .tooltip-note {
+    margin-top: 6px;
+    font-size: 12px;
+    color: var(--grey);
+  }
+}
+
+.unsupported {
+  color: var(--grey);
+}
+
+@media (max-width: 849px) {
+  .debugger {
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .script-wrap {
+    flex: none;
+  }
+
+  .script-pane {
+    min-height: 0; // the tooltip sits below the pane on mobile
+    max-height: 250px;
+  }
+
+  .stack-pane {
+    flex: none;
+    height: 220px; // about 6 items
+  }
+}

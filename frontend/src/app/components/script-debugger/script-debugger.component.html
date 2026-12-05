@@ -1,0 +1,201 @@
+<!-- which input is open is shown by the marker on its row in the inputs list -->
+<div class="subtitle-block">
+  <div class="title">
+    <h2 i18n="script-debugger.title">Script</h2>
+  </div>
+  <div class="title-buttons">
+    <button *ngIf="program" type="button" class="btn btn-outline-info btn-sm" [disabled]="index === 0" (click)="restart()" i18n="script-debugger.restart">Restart</button>
+    <button type="button" class="btn btn-outline-info btn-sm" (click)="hide.emit()" i18n="hide">Hide</button>
+  </div>
+</div>
+
+<div class="box">
+  <div class="debugger" *ngIf="program; else unsupported">
+    <div class="pane-wrap script-wrap">
+      <div class="pane-controls">
+        <button type="button" class="btn btn-secondary btn-xs" [disabled]="index === 0" (click)="prev()" i18n-aria-label="script-debugger.previous-step" aria-label="Previous step">
+          <fa-icon [icon]="['fas', 'angle-left']" [fixedWidth]="true"></fa-icon>
+        </button>
+        <button type="button" class="btn btn-secondary btn-xs" [disabled]="index >= steps.length - 1" (click)="next()" i18n-aria-label="script-debugger.next-step" aria-label="Next step">
+          <fa-icon [icon]="['fas', 'angle-right']" [fixedWidth]="true"></fa-icon>
+        </button>
+        <button type="button" class="btn btn-secondary btn-xs" (click)="toggleView()">
+          @if (view === 'hex') {
+            <ng-container i18n="script-debugger.view-code">Code</ng-container>
+          } @else {
+            <ng-container i18n="script-debugger.view-hex">Hex</ng-container>
+          }
+        </button>
+      </div>
+      <div class="script-pane fade-edges" #scriptPane>
+        @if (view === 'hex') {
+          <svg [attr.width]="svgWidth" [attr.height]="svgHeight" [style.--hex-font.px]="hexFont" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+            <g *ngFor="let box of visibleBoxes; trackBy: trackByIndex" class="section-box">
+              <rect class="box-border" [attr.x]="box.x" [attr.y]="box.y" [attr.width]="box.width" [attr.height]="box.height" rx="4" />
+              <rect class="box-label-bg" [attr.x]="box.x + 8" [attr.y]="box.y - 8" [attr.width]="box.label.length * labelCharW + 10" height="16" />
+              <text class="box-label" [attr.x]="box.x + 13" [attr.y]="box.y + 4">{{ box.label }}</text>
+            </g>
+            <g *ngFor="let block of visibleBlocks; trackBy: trackByBlock"
+              class="block hex-block op-{{ block.category }}"
+              [class.current]="block === currentBlock"
+              [class.not-executed]="block.notExecuted"
+              [class.error]="block === currentBlock && step?.error"
+              (click)="goToBlock(block)">
+              <ng-container *ngFor="let segment of block.segments; trackBy: trackByIndex">
+                <rect class="segment-hit" [attr.x]="segment.x" [attr.y]="segment.y - (rowH - segH) / 2" [attr.width]="segment.width + hexGap" [attr.height]="rowH" />
+                <text class="segment-{{ segment.kind }}" [attr.x]="segment.x + segment.width / 2" [attr.y]="segment.y + segH / 2 + hexFont * 0.35" [attr.textLength]="segment.textW || null" text-anchor="middle">{{ segment.text }}</text>
+              </ng-container>
+            </g>
+            <g *ngFor="let chip of chips; trackBy: trackByIndex" class="chip chip-{{ chip.kind }}" [class.current]="chip.step === index" (click)="goToChip(chip)">
+              <rect [attr.x]="chip.x" [attr.y]="chip.y" [attr.width]="chip.width" [attr.height]="chipH" rx="12" />
+              <text [attr.x]="chip.x + chip.width / 2" [attr.y]="chip.y + chipH / 2 + 4" text-anchor="middle">{{ chip.label }}</text>
+            </g>
+            <path *ngIf="hexMarker as m" class="pc" d="M -5,-7 L 5,-7 L 0,-1 Z"
+              [style.transform]="'translate(' + m.x + 'px, ' + m.y + 'px)'" />
+          </svg>
+
+          <div class="debugger-tooltip" #tooltipEl aria-live="polite" *ngIf="!isMobile && !tooltipHidden && tooltip && anchor as a">
+            <ng-container *ngTemplateOutlet="tooltipContent; context: { $implicit: tooltip, hex: tooltipHex }"></ng-container>
+          </div>
+        } @else {
+          @let current = lines[currentLine];
+          <div class="code" (copy)="onCopy($event)" [style.height.px]="codeTop + lines.length * lineH + codeBottom" [style.--line-h.px]="lineH" [style.--gutter-ch]="gutterChars" [style.font-size.px]="codeFont">
+            <div class="code-window" [style.transform]="'translateY(' + (codeTop + windowTop) + 'px)'">
+              @for (line of visibleLines; track line) {
+                <div class="line line-{{ line.kind }}"
+                  [class.current]="line === current"
+                  [class.error]="line === current && step?.error"
+                  [class.not-executed]="line.notExecuted">
+                  @if (line.kind === 'op') {
+                    <button type="button" class="line-number" (click)="goToOp(line.opIndex)">{{ line.opIndex + 1 }}</button>
+                  } @else {
+                    <span class="line-number"></span>
+                  }
+                  <span class="fold-column">
+                    @if (line.kind === 'fold' || line.foldStart) {
+                      <button type="button" class="fold-toggle" [attr.aria-expanded]="line.kind !== 'fold'" (click)="toggleFold(line.opIndex)">{{ line.kind === 'fold' ? '▸' : '▾' }}</button>
+                    }
+                  </span>
+                  @if (line.indent) {
+                    <span class="indent" [style.--level]="line.indent"></span>
+                  }
+                  @switch (line.kind) {
+                    @case ('op') {
+                      <span class="code-text">
+                        @if (line.text) {
+                          <span class="op-name op-{{ line.category }}" [class.empty]="line.empty" (mouseenter)="showCard(line, $event)" (mouseleave)="hideCard()">{{ line.text }}</span>&ngsp;
+                        }
+                        @if (line.dataHead) {
+                          <span class="data" (mouseenter)="showCard(line, $event)" (mouseleave)="hideCard()">{{ line.dataHead }}</span>
+                        }
+                        @if (line.expandable) {
+                          <span class="expand" role="button" tabindex="0" [attr.aria-expanded]="line.expanded" (click)="toggleData(line.opIndex)" (keydown.enter)="toggleData(line.opIndex)">{{ line.expanded ? '▾' : '…' }}</span>
+                        }
+                        @if (line.dataTail) {
+                          <span class="data">{{ line.dataTail }}</span>
+                        }
+                      </span>
+                      @if (line === current && hint) {
+                        <span class="hint-slot"><span class="hint">{{ hint }}</span></span>
+                      } @else if (line.label) {
+                        <span class="comment">// {{ line.label }}</span>
+                      }
+                    }
+                    @case ('data') {
+                      <span class="code-text data">{{ line.text }}</span>
+                    }
+                    @case ('fold') {
+                      <button type="button" class="comment fold-line" (click)="toggleFold(line.opIndex)">… {{ line.text }}</button>
+                    }
+                    @case ('section') {
+                      <span class="comment">// ------ {{ line.text }} ------</span>
+                    }
+                    @default {
+                      <button type="button" class="step-line" [class.valid]="line.valid" [class.invalid]="line.valid === false" (click)="goTo(line.step)" (mouseenter)="showCard(line, $event)" (mouseleave)="hideCard()">{{ line.text }}</button>
+                    }
+                  }
+                </div>
+              }
+            </div>
+          </div>
+
+          <div class="debugger-tooltip card" #cardEl *ngIf="card as c">
+            <ng-container *ngTemplateOutlet="tooltipContent; context: { $implicit: c.tooltip, hex: c.hex }"></ng-container>
+          </div>
+        }
+      </div>
+    </div>
+
+    <div class="debugger-tooltip mobile" aria-live="polite" *ngIf="isMobile && tooltip">
+      <ng-container *ngTemplateOutlet="tooltipContent; context: { $implicit: tooltip, hex: tooltipHex }"></ng-container>
+    </div>
+
+    <div class="stack-pane">
+      <div class="pane-title" i18n="script-debugger.stack">Stack</div>
+      <div class="pane-wrap stack-wrap">
+        <div class="stack-scroll fade-edges" #stackScroll>
+          <div class="stack-columns">
+            <div class="stack-column">
+              <div class="column-title" *ngIf="showAlt" i18n="script-debugger.main-stack">Main</div>
+              <ng-container *ngTemplateOutlet="stackColumn; context: { $implicit: mainView, key: 'm', valid: valid, anims: mainAnims, ghosts: mainGhosts }"></ng-container>
+            </div>
+            <div class="stack-column" *ngIf="showAlt">
+              <div class="column-title" i18n="script-debugger.alt-stack">Alt</div>
+              <ng-container *ngTemplateOutlet="stackColumn; context: { $implicit: altView, key: 'a', valid: false, anims: altAnims, ghosts: [] }"></ng-container>
+            </div>
+          </div>
+        </div>
+        <button type="button" class="more-below" *ngIf="hiddenBelow" [class.expandable]="notDrawn" [disabled]="!notDrawn" (click)="drawAllStack()">
+          <span *ngIf="atDrawnEnd; else moreBelow" i18n="script-debugger.show-all">Show all</span>
+          <ng-template #moreBelow><span i18n="script-debugger.more-below">+{{ hiddenBelow }} more</span></ng-template>
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<ng-template #stackColumn let-view let-key="key" let-valid="valid" let-anims="anims" let-ghosts="ghosts">
+  <ng-container *ngFor="let item of view.pending; trackBy: trackByItem">
+    <ng-container *ngTemplateOutlet="stackItem; context: { $implicit: item.v, key: key + item.k, cls: 'pending' }"></ng-container>
+  </ng-container>
+  <ng-container *ngFor="let item of ghosts; let i = index; trackBy: trackByStep">
+    <ng-container *ngTemplateOutlet="stackItem; context: { $implicit: item, key: key + 'g' + i, cls: 'exiting' }"></ng-container>
+  </ng-container>
+  <div class="read-group op-{{ currentCategory }}" [class.leaving]="leaving && key === 'm'" *ngIf="view.read.length">
+    <ng-container *ngFor="let item of view.read; let i = index; trackBy: trackByItem">
+      <ng-container *ngTemplateOutlet="stackItem; context: { $implicit: item.v, key: key + item.k, cls: '', anim: anims[i] }"></ng-container>
+    </ng-container>
+  </div>
+  <ng-container *ngFor="let item of view.rest; let i = index; trackBy: trackByItem">
+    <ng-container *ngTemplateOutlet="stackItem; context: { $implicit: item.v, key: key + item.k, cls: valid && i === 0 && !view.read.length ? 'valid' : '', anim: anims[view.read.length + i] }"></ng-container>
+  </ng-container>
+</ng-template>
+
+<ng-template #stackItem let-item let-key="key" let-cls="cls" let-anim="anim">
+  <button type="button" class="stack-item {{ cls }} {{ anim?.cls || '' }}" [style.--from]="anim?.from" [class.expanded]="expanded === key" [attr.aria-expanded]="expanded === key" [attr.title]="item || null" [attr.inert]="cls === 'exiting' ? '' : null" (click)="toggleExpanded(key)">
+    <span *ngIf="labelByValue.get(item) as label" class="item-icon" [title]="label" [attr.aria-label]="label">
+      <fa-icon [icon]="['fas', labelIcons.get(label)]" [fixedWidth]="true"></fa-icon>
+    </span>
+    <span *ngIf="item === ''" class="empty" i18n="script-debugger.empty">empty</span>
+    <app-truncate *ngIf="item !== '' && expanded !== key" [text]="item" [lastChars]="8"></app-truncate>
+    <span *ngIf="item !== '' && expanded === key">{{ item }}</span>
+  </button>
+</ng-template>
+
+<ng-template #tooltipContent let-t let-hex="hex">
+  <div class="tooltip-title" [class.valid]="t.valid" [class.invalid]="t.error">
+    <span>{{ t.label || t.title }}</span>
+    <span class="not-executed-badge" *ngIf="t.notExecuted" i18n="script-debugger.not-executed">not executed</span>
+  </div>
+  <div class="tooltip-text" *ngIf="t.text">{{ t.text }}</div>
+  <div class="tooltip-hex" *ngIf="hex">{{ hex }}</div>
+  <div class="tooltip-error" *ngIf="t.error">{{ t.error }}</div>
+  <div class="tooltip-note" *ngIf="t.note">{{ t.note }}</div>
+</ng-template>
+
+<ng-template #unsupported>
+  <div class="unsupported" *ngIf="tooLarge; else noScript" i18n="script-debugger.too-large">This script is too large to step through in the browser.</div>
+  <ng-template #noScript>
+    <div class="unsupported" i18n="script-debugger.unsupported">This input has no script to step through.</div>
+  </ng-template>
+</ng-template>

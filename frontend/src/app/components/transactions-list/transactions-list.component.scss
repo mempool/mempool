@@ -164,6 +164,89 @@
 	cursor: pointer;
 }
 
+.script-preview {
+	position: relative;
+	display: block;
+	margin: -0.5rem;
+	padding: 0.5rem;
+	color: inherit;
+	text-decoration: none;
+	cursor: pointer;
+	border-radius: 4px;
+	transition: box-shadow 150ms ease;
+
+	&:hover,
+	&.open {
+		box-shadow: 0 0 0 1px var(--info), 0 0 8px color-mix(in srgb, var(--info) 35%, transparent);
+	}
+
+	&:hover .script-preview-expand,
+	&.open .script-preview-expand {
+		opacity: 1;
+	}
+}
+
+.script-chips {
+	--chip-height: 18px;
+	--chip-padding: 6px;
+	--chip-gap: 4px;
+	--divider-space: 11px;
+	--max-lines: 2;
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--chip-gap);
+	min-height: var(--chip-height);
+	max-height: calc(var(--max-lines) * var(--chip-height) + (var(--max-lines) - 1) * var(--chip-gap));
+	overflow: hidden;
+	font: 600 11px var(--bs-body-font-family);
+	word-break: normal;
+}
+
+.script-chip {
+	position: relative;
+	max-width: 100%;
+	padding: 0 var(--chip-padding);
+	border-radius: 3px;
+	line-height: var(--chip-height);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	color: var(--fg);
+	background-color: color-mix(in srgb, var(--op-color) 55%, black);
+
+	&.unlocking {
+		color: var(--transparent-fg);
+		background-color: color-mix(in srgb, var(--fg) 12%, transparent);
+	}
+
+	&.starts-locking {
+		margin-left: var(--divider-space);
+		overflow: visible;
+
+		&::before {
+			content: '';
+			position: absolute;
+			top: 2px;
+			bottom: 2px;
+			left: calc(var(--divider-space) / -2 - var(--chip-gap) / 2);
+			width: 1px;
+			background-color: var(--transparent-fg);
+		}
+	}
+}
+
+.script-preview-expand {
+	position: absolute;
+	top: 4px;
+	right: 4px;
+	color: var(--info);
+	font-size: 0.85em;
+	line-height: 1;
+	opacity: 0;
+	transition: opacity 150ms ease;
+	pointer-events: none;
+}
+
 .mobile-bottomcol {
 	margin-top: 15px;
 	@media (min-width: 992px) {
@@ -280,6 +363,11 @@ h2 {
 
 .highlight {
 	background-color: var(--stat-box-bg);
+}
+
+.debugging {
+	box-shadow: inset 3px 0 0 var(--info);
+	background-color: color-mix(in srgb, var(--info) 6%, transparent);
 }
 
 .sigged {

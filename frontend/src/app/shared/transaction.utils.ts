@@ -2342,7 +2342,7 @@ export function uint8ArrayToBase64(uint8Array: Uint8Array): string {
   return btoa(binaryString);
 }
 
-function intToBytes(value: number, byteLength: number): number[] {
+export function intToBytes(value: number, byteLength: number): number[] {
   const bytes = [];
   for (let i = 0; i < byteLength; i++) {
     bytes.push((value >> (8 * i)) & 0xff);

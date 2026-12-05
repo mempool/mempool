@@ -210,7 +210,12 @@
     </div>
 
 
-    <app-transactions-list #txList [transactions]="[tx]" [cached]="isCached" [errorUnblinded]="errorUnblinded" [inputIndex]="inputIndex" [outputIndex]="outputIndex" [transactionPage]="true"></app-transactions-list>
+    <app-transactions-list #txList [transactions]="[tx]" [cached]="isCached" [errorUnblinded]="errorUnblinded" [inputIndex]="inputIndex" [outputIndex]="outputIndex" [transactionPage]="true" [debuggable]="true" [debugIndex]="debugVin" (debugInput)="toggleScriptDebugger($event)"></app-transactions-list>
+
+    <ng-container *ngIf="debugVin !== null">
+      <app-script-debugger id="script-debugger" class="anchor" [tx]="tx" [vinIndex]="debugVin" [isMobile]="isMobile" (hide)="hideScriptDebugger()"></app-script-debugger>
+      <br>
+    </ng-container>
 
     <div class="title text-start">
       <h2 i18n="transaction.details|Transaction Details">Details</h2>

@@ -189,6 +189,8 @@ export class TransactionComponent implements OnInit, AfterViewInit, OnDestroy {
   private scrolledFragmentAnchor: string | null = null;
   private firstFragmentScroll = true;
 
+  debugVin: number | null = null;
+
   @ViewChild('txList')
   set txListSetter(component: TransactionsListComponent | undefined) {
     if (component) {
@@ -1081,7 +1083,21 @@ export class TransactionComponent implements OnInit, AfterViewInit, OnDestroy {
     return false;
   }
 
+  toggleScriptDebugger(vinIndex: number): void {
+    this.debugVin = this.debugVin === vinIndex ? null : vinIndex;
+  }
+
+  hideScriptDebugger(): void {
+    this.txList?.focusDebugLink(this.debugVin);
+    this.closeScriptDebugger();
+  }
+
+  closeScriptDebugger(): void {
+    this.debugVin = null;
+  }
+
   resetTransaction() {
+    this.closeScriptDebugger();
     this.firstLoad = false;
     this.firstFragmentScroll = this.fragmentAnchor !== null;
     this.scrolledFragmentAnchor = null;
