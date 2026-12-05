@@ -33,6 +33,7 @@ export class WebsocketService {
   private isTrackingRbf: 'all' | 'fullRbf' | false = false;
   private isTrackingRbfSummary = false;
   private isTrackingAddress: string | false = false;
+  private isTrackingScriptPubkeys: string[] | false = false;
   private isTrackingAddresses: string[] | false = false;
   private trackAddressesRequest = 0;
   /**
@@ -144,6 +145,9 @@ export class WebsocketService {
           if (this.isTrackingAddress) {
             this.startTrackAddress(this.isTrackingAddress);
           }
+          if (this.isTrackingScriptPubkeys) {
+            this.startTrackScriptPubkeys(this.isTrackingScriptPubkeys);
+          }
           if (this.isTrackingAddresses) {
             this.startTrackAddresses(this.isTrackingAddresses, this.trackAddressesRequest);
           }
@@ -201,8 +205,24 @@ export class WebsocketService {
   }
 
   stopTrackingAddress() {
+    if (!this.isTrackingAddress) {
+      return;
+    }
     this.websocketSubject.next({ 'track-address': 'stop' });
     this.isTrackingAddress = false;
+  }
+
+  startTrackScriptPubkeys(scriptpubkeys: string[]) {
+    this.websocketSubject.next({ 'track-scriptpubkeys': scriptpubkeys });
+    this.isTrackingScriptPubkeys = scriptpubkeys;
+  }
+
+  stopTrackingScriptPubkeys() {
+    if (!this.isTrackingScriptPubkeys) {
+      return;
+    }
+    this.websocketSubject.next({ 'track-scriptpubkeys': [] });
+    this.isTrackingScriptPubkeys = false;
   }
 
   /** Returns the request's number; a refusal is published on trackAddressesError$ with it. */
@@ -485,6 +505,10 @@ export class WebsocketService {
 
     if (response['multi-address-transactions']) {
       this.stateService.multiAddressTransactions$.next(response['multi-address-transactions']);
+    }
+
+    if (response['multi-scriptpubkey-transactions']) {
+      this.stateService.multiScriptPubkeyTransactions$.next(response['multi-scriptpubkey-transactions']);
     }
 
     if (response.pong) {
