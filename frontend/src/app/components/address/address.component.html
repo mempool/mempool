@@ -274,10 +274,12 @@
           <br><br>
           Consider viewing this address on the official Mempool website instead:
         </ng-container>
-          <br>
-          <a href="https://mempool.space/{{ isScriptHashRoute ? 'scripthash' : 'address' }}/{{ addressString }}" target="_blank">https://mempool.space/{{ isScriptHashRoute ? 'scripthash' : 'address' }}/{{ addressString }}</a>
-          <br>
-          <a href="http://mempoolhqx4isw62xs7abwphsq7ldayuidyx2v2oethdhhj6mlo2r6ad.onion/{{ isScriptHashRoute ? 'scripthash' : 'address' }}/{{ addressString }}" target="_blank">http://mempoolhqx4isw62xs7abwphsq7ldayuidyx2v2oethdhhj6mlo2r6ad.onion/{{ isScriptHashRoute ? 'scripthash' : 'address' }}/{{ addressString }}</a>
+          @if (fallbackLinks) {
+            <br>
+            <a [href]="fallbackLinks.clearnet" target="_blank">{{ fallbackLinks.clearnet }}</a>
+            <br>
+            <a [href]="fallbackLinks.onion" target="_blank">{{ fallbackLinks.onion }}</a>
+          }
         }
       </div>
   </ng-template>
