@@ -768,6 +768,7 @@ export class AddressComponent implements OnInit, OnDestroy {
           }
           this.transactions = [...txByTxid.values()];
           this.sortTransactions();
+          this.processTransactionsInputs(transactions, true);
           this.fullyLoaded = this.transactions.length === this.mempoolStats.tx_count + this.chainStats.tx_count;
         } else {
           this.fullyLoaded = true;
@@ -877,6 +878,29 @@ export class AddressComponent implements OnInit, OnDestroy {
           return output;
         }
       }
+    }
+    return null;
+  }
+
+  get hasSpent(): boolean {
+    return this.chainStats.spent_txo_count + this.mempoolStats.spent_txo_count > 0;
+  }
+
+  get pubkeyExposed(): boolean {
+    const fundedCount = this.chainStats.funded_txo_count + this.mempoolStats.funded_txo_count;
+    const spentCount = this.chainStats.spent_txo_count + this.mempoolStats.spent_txo_count;
+    return !!this.addressTypeInfo?.isPubkeyExposed(fundedCount, spentCount);
+  }
+
+  get addressReuse(): 'exposed' | 'privacy' | null {
+    if (this.chainStats.utxos + this.mempoolStats.utxos <= 0) {
+      return null;
+    }
+    if (this.pubkeyExposed && this.hasSpent) {
+      return 'exposed';
+    }
+    if (this.chainStats.funded_txo_count + this.mempoolStats.funded_txo_count > 1) {
+      return 'privacy';
     }
     return null;
   }

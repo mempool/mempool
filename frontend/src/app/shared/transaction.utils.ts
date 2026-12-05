@@ -6,6 +6,7 @@ import { StateService } from '@app/services/state.service';
 import { hash, Hash } from '@app/shared/sha256';
 import { AddressType, AddressTypeInfo, detectAddressType } from '@app/shared/address-utils';
 import * as secp256k1 from '@noble/secp256k1';
+import { ripemd160 } from '@noble/hashes/legacy.js';
 
 // Bitcoin Core default policy settings
 const MAX_STANDARD_TX_WEIGHT = 400_000;
@@ -2338,6 +2339,10 @@ export function hexStringToUint8Array(hex: string): Uint8Array {
     buf[i] = parseInt(hex.substr(i * 2, 2), 16);
   }
   return buf;
+}
+
+export function hash160(hex: string): string {
+  return uint8ArrayToHexString(ripemd160(hash(hexStringToUint8Array(hex))));
 }
 
 function base64ToUint8Array(base64: string): Uint8Array {
