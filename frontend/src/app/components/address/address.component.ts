@@ -124,6 +124,25 @@ function compareAddressTransactions(a: Transaction, b: Transaction): number {
   return (b.status.block_height ?? -1) - (a.status.block_height ?? -1);
 }
 
+function getFallbackLinks(network: string, isScriptHash: boolean, id: string): { clearnet: string; onion: string } | null {
+  const path = `/${isScriptHash ? 'scripthash' : 'address'}/${id}`;
+  if (network === 'liquid' || network === 'liquidtestnet') {
+    const prefix = network === 'liquidtestnet' ? '/testnet' : '';
+    return {
+      clearnet: `https://liquid.network${prefix}${path}`,
+      onion: `http://liquidmom47f6s3m53ebfxn47p76a6tlnxib3wp6deux7wuzotdr6cyd.onion${prefix}${path}`,
+    };
+  }
+  if (network === '' || network === 'testnet' || network === 'testnet4' || network === 'signet') {
+    const prefix = network ? `/${network}` : '';
+    return {
+      clearnet: `https://mempool.space${prefix}${path}`,
+      onion: `http://mempoolhqx4isw62xs7abwphsq7ldayuidyx2v2oethdhhj6mlo2r6ad.onion${prefix}${path}`,
+    };
+  }
+  return null;
+}
+
 @Component({
   selector: 'app-address',
   templateUrl: './address.component.html',
@@ -140,6 +159,7 @@ export class AddressComponent implements OnInit, OnDestroy {
   address: Address;
   addressString: string;
   isScriptHashRoute = false;
+  fallbackLinks: ReturnType<typeof getFallbackLinks> = null;
   scriptOutput: Vout | null = null;
   scriptScheme: PostQuantumScheme | undefined;
   isLoadingAddress = true;
@@ -267,6 +287,7 @@ export class AddressComponent implements OnInit, OnDestroy {
           if (this.isScriptHashRoute || /^[A-Z]{2,5}1[AC-HJ-NP-Z02-9]{8,100}|04[a-fA-F0-9]{128}|(02|03)[a-fA-F0-9]{64}$/.test(this.addressString)) {
             this.addressString = this.addressString.toLowerCase();
           }
+          this.fallbackLinks = getFallbackLinks(this.stateService.network, this.isScriptHashRoute, this.addressString);
           this.seoService.setTitle(this.isScriptHashRoute
             ? $localize`:@@address.component.script-hash-browser-title:Script hash: ${this.addressString}:INTERPOLATION:`
             : $localize`:@@address.component.browser-title:Address: ${this.addressString}:INTERPOLATION:`);
@@ -801,17 +822,26 @@ export class AddressComponent implements OnInit, OnDestroy {
       return 0;
     }
     if (this.address?.electrum) {
-      let count = 0;
+      const fundedOutpoints = new Set<string>();
       for (const tx of this.transactions ?? []) {
-        for (const vout of tx.vout) {
+        for (const [index, vout] of tx.vout.entries()) {
           if (this.matchesOutput(vout)) {
-            count++;
+            fundedOutpoints.add(`${tx.txid}:${index}`);
+          }
+        }
+        for (const vin of tx.vin) {
+          if (this.matchesOutput(vin.prevout)) {
+            fundedOutpoints.add(`${vin.txid}:${vin.vout}`);
           }
         }
       }
-      return count;
+      return fundedOutpoints.size;
     }
     return this.chainStats.funded_txo_count + this.mempoolStats.funded_txo_count;
+  }
+
+  get pqbFundedCountIsLowerBound(): boolean {
+    return !!this.address?.electrum && !this.fullyLoaded;
   }
 
   private matchesOutput(output: Vout | null | undefined): boolean {
