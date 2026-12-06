@@ -1,5 +1,5 @@
 import { TransactionFlags } from '@app/shared/filters.utils';
-import { getVarIntLength, parseMultisigScript, isPoint, parseTapscriptMultisig, parseTapscriptUnanimousMultisig, ScriptInfo, isPqbV1Script, isPostQuantumInput, postQuantumScheme, pqbUnlockItems } from '@app/shared/script.utils';
+import { getVarIntLength, parseMultisigScript, isPoint, parseTapscriptMultisig, parseTapscriptUnanimousMultisig, ScriptInfo, isPqbV1Script, isPostQuantumInput, postQuantumScheme, pqbUnlockItems, extractInputWitnessScriptHex, extractLastPushHex, isShortNonceDERSig } from '@app/shared/script.utils';
 import { Transaction, Vin, Vout } from '@interfaces/electrs.interface';
 import { CpfpInfo, RbfInfo, TransactionStripped } from '@interfaces/node-api.interface';
 import { StateService } from '@app/services/state.service';
@@ -171,6 +171,15 @@ export const SighashLabels: Record<number, string> = {
 export interface SigInfo {
   signature: string;
   sighash: SighashValue;
+  pqPuzzle?: string;
+}
+
+export function getSigLabel(sig: SigInfo): string {
+  const base = SighashLabels[sig.sighash];
+  if (sig.pqPuzzle) {
+    return `${base} (${sig.pqPuzzle} puzzle signature)`;
+  }
+  return base;
 }
 
 export class Sighash {
@@ -277,6 +286,13 @@ export function processInputSignatures(vin: Vin): SigInfo[] {
     return extractDERSignaturesWitness(pqbUnlockItems(vin.scriptsig_asm)?.[60].split(' ').slice(1));
   }
   const addressType = vin.prevout?.scriptpubkey_type as AddressType;
+  const bareScheme = addressType !== 'op_return' ? postQuantumScheme(vin.prevout?.scriptpubkey) : undefined;
+  const witnessScript = extractInputWitnessScriptHex(vin);
+  const witnessScheme = witnessScript ? postQuantumScheme(witnessScript) : undefined;
+  const redeemScript = addressType === 'p2sh' && !vin.witness?.length ? extractLastPushHex(vin.scriptsig) : undefined;
+  const redeemScheme = redeemScript ? postQuantumScheme(redeemScript) : undefined;
+  const isPqsb = bareScheme === 'pqsb' || witnessScheme === 'pqsb' || redeemScheme === 'pqsb';
+
   let signatures: SigInfo[] = [];
   switch(addressType) {
     case 'p2pk':
@@ -302,8 +318,17 @@ export function processInputSignatures(vin: Vin): SigInfo[] {
       signatures = extractSchnorrSignatures(taprootInfo.stack);
     } break;
     default:
-      // non-signed input types?
+      if (bareScheme === 'pqsb') {
+        signatures = extractDERSignaturesASM(vin.scriptsig_asm);
+      }
       break;
+  }
+  if (isPqsb) {
+    for (const sig of signatures) {
+      if (isShortNonceDERSig(sig.signature)) {
+        sig.pqPuzzle = 'PQSB';
+      }
+    }
   }
   return signatures;
 }
