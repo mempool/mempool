@@ -163,7 +163,8 @@ export interface ScriptTemplate {
   faq?: string;
 }
 
-export type PostQuantumScheme = 'pqb-v1' | 'pqb' | 'qsb' | 'binohash' | 'pqsb';
+export const POST_QUANTUM_SCHEMES = ['pqb-v1', 'pqb', 'qsb', 'binohash', 'pqsb'] as const;
+export type PostQuantumScheme = typeof POST_QUANTUM_SCHEMES[number];
 
 export const ScriptTemplates: { [type: string]: (...args: any) => ScriptTemplate } = {
   liquid_peg_out: () => ({ type: 'liquid_peg_out', label: 'Liquid Peg Out' }),

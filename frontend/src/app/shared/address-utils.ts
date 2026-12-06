@@ -1,8 +1,8 @@
 import '@angular/localize/init';
-import { extractInputWitnessScriptHex, extractLastPushHex, postQuantumScheme, ScriptInfo } from '@app/shared/script.utils';
+import { extractInputWitnessScriptHex, extractLastPushHex, postQuantumScheme, PostQuantumScheme, POST_QUANTUM_SCHEMES, ScriptInfo, isPoint } from '@app/shared/script.utils';
 import { Vin, Vout } from '@interfaces/electrs.interface';
 import { BECH32_CHARS_LW, BASE58_CHARS, HEX_CHARS } from '@app/shared/regex.utils';
-import { parseTaproot } from './transaction.utils';
+import { hash160, parseTaproot } from './transaction.utils';
 
 export type AddressType = 'fee'
   | 'empty'
@@ -85,6 +85,44 @@ const p2wpkhRegex = RegExp('^q' + BECH32_CHARS_LW + '{38}$');
 const p2wshRegex = RegExp('^q' + BECH32_CHARS_LW + '{58}$');
 const p2trRegex = RegExp('^p' + BECH32_CHARS_LW + '{58}$');
 const pubkeyRegex = RegExp('^' + `(04${HEX_CHARS}{128})|(0[23]${HEX_CHARS}{64})$`);
+const pubkeyPushRegex = RegExp(`OP_PUSHBYTES_(?:33|65) (${HEX_CHARS}+)`, 'g');
+const hash160PushRegex = RegExp(`OP_PUSHBYTES_20 (${HEX_CHARS}{40})`, 'g');
+const dataPushRegex = RegExp(`OP_PUSH(?:BYTES_\\d+|DATA[124]) (${HEX_CHARS}+)`, 'g');
+
+const PUBKEY_IN_OUTPUT_TYPES: AddressType[] = ['p2pk', 'multisig', 'v1_p2tr'];
+const PUBKEY_IN_INPUT_TYPES: AddressType[] = ['p2pkh', 'v0_p2wpkh', 'p2sh-p2wpkh'];
+const SCRIPT_HASH_TYPES: AddressType[] = ['p2sh', 'p2sh-p2wsh', 'v0_p2wsh'];
+
+function getPushedData(asm: string, pushRegex: RegExp): string[] {
+  const pushes: string[] = [];
+  for (const match of asm.matchAll(pushRegex)) {
+    pushes.push(match[1].toLowerCase());
+  }
+  return pushes;
+}
+
+function inputRevealsPubkey(vin: Vin): boolean {
+  const scriptAsm = vin.inner_witnessscript_asm || vin.inner_redeemscript_asm;
+  if (!scriptAsm) {
+    return false;
+  }
+  if (getPushedData(scriptAsm, pubkeyPushRegex).some(isPoint)) {
+    return true;
+  }
+  const committedHashes = new Set(getPushedData(scriptAsm, hash160PushRegex));
+  if (!committedHashes.size) {
+    return false;
+  }
+  const stack = vin.inner_witnessscript_asm
+    ? vin.witness || []
+    : getPushedData(vin.scriptsig_asm || '', dataPushRegex);
+  for (const item of stack.slice(0, -1)) {
+    if (isPoint(item) && committedHashes.has(hash160(item))) {
+      return true;
+    }
+  }
+  return false;
+}
 
 export function detectAddressType(address: string, network: string): AddressType {
   network = network || 'mainnet';
@@ -138,6 +176,8 @@ export class AddressTypeInfo {
   isMultisig?: { m: number, n: number };
   tapscript?: boolean;
   simplicity?: boolean;
+  postQuantum?: boolean;
+  hasPubkey: boolean;
 
   constructor (network: string, address: string, type?: AddressType, vin?: Vin[], vout?: Vout) {
     this.network = network;
@@ -148,6 +188,7 @@ export class AddressTypeInfo {
     } else {
       this.type = detectAddressType(address, network);
     }
+    this.hasPubkey = PUBKEY_IN_OUTPUT_TYPES.includes(this.type);
     this.processInputs(vin);
     if (vout) {
       this.processOutput(vout);
@@ -160,7 +201,19 @@ export class AddressTypeInfo {
     cloned.isMultisig = this.isMultisig;
     cloned.tapscript = this.tapscript;
     cloned.simplicity = this.simplicity;
+    cloned.postQuantum = this.postQuantum;
+    cloned.hasPubkey = this.hasPubkey;
     return cloned;
+  }
+
+  public isPubkeyExposed(fundedCount: number, spentCount: number): boolean {
+    if (this.postQuantum) {
+      return false;
+    }
+    if (PUBKEY_IN_OUTPUT_TYPES.includes(this.type)) {
+      return fundedCount > 0;
+    }
+    return spentCount > 0 && (this.hasPubkey || PUBKEY_IN_INPUT_TYPES.includes(this.type));
   }
 
   public processInputs(vin: Vin[] = [], vinIds: string[] = []): void {
@@ -221,7 +274,16 @@ export class AddressTypeInfo {
         }
       }
     }
-    // and there's nothing more to learn from processing inputs for other types
+    if (!this.hasPubkey) {
+      this.hasPubkey = this.inputsRevealPubkey(vin);
+    }
+  }
+
+  private inputsRevealPubkey(vin: Vin[]): boolean {
+    if (PUBKEY_IN_INPUT_TYPES.includes(this.type)) {
+      return vin.length > 0;
+    }
+    return SCRIPT_HASH_TYPES.includes(this.type) && vin.some(inputRevealsPubkey);
   }
 
   public processOutput(output: Vout): void {
@@ -257,6 +319,9 @@ export class AddressTypeInfo {
     this.scripts.set(script.key, script);
     if (script.template?.type === 'multisig') {
       this.isMultisig = { m: script.template['m'], n: script.template['n'] };
+    }
+    if (POST_QUANTUM_SCHEMES.includes(script.template?.type as PostQuantumScheme)) {
+      this.postQuantum = true;
     }
     return true;
   }

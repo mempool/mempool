@@ -43,6 +43,9 @@
                   <tr><ng-container *ngTemplateOutlet="volumeRow"></ng-container></tr>
                 }
                 <tr><ng-container *ngTemplateOutlet="typeRow"></ng-container></tr>
+                @if (!address.electrum && (pubkeyExposed || addressReuse)) {
+                  <tr><ng-container *ngTemplateOutlet="privacyRow"></ng-container></tr>
+                }
               </tbody>
             </table>
           </div>
@@ -73,6 +76,13 @@
                   <ng-container *ngTemplateOutlet="spacerCell"></ng-container>
                   <ng-container *ngTemplateOutlet="typeRow"></ng-container>
                 </tr>
+                @if (!address.electrum && (pubkeyExposed || addressReuse)) {
+                <tr>
+                  <ng-container *ngTemplateOutlet="privacyRow"></ng-container>
+                  <ng-container *ngTemplateOutlet="spacerCell"></ng-container>
+                  <ng-container *ngTemplateOutlet="emptyTd"></ng-container>
+                </tr>
+                }
               </tbody>
             </table>
           </div>
@@ -342,6 +352,20 @@
       <fa-icon [icon]="['fas', 'code-fork']" [fixedWidth]="true"></fa-icon>
     </button>
     <app-address-labels *ngIf="!addressTypeInfo?.tapscript" [channel]="exampleChannel" [address]="addressTypeInfo" class="ms-1"></app-address-labels>
+  </td>
+</ng-template>
+
+<ng-template #privacyRow>
+  <td i18n="address.privacy">Privacy</td>
+  <td class="wrap-cell">
+    @if (pubkeyExposed) {
+      <span class="badge bg-warning me-1" i18n-ngbTooltip="address.privacy.pubkey-exposed-tooltip" ngbTooltip="The public key of this address is visible on the blockchain" placement="bottom" i18n="address.privacy.pubkey-exposed">Pubkey exposed</span>
+    }
+    @if (addressReuse === 'exposed') {
+      <span class="badge bg-danger me-1" i18n-ngbTooltip="address.privacy.address-reused-tooltip" ngbTooltip="Holds funds after exposing its public key" placement="bottom" i18n="address.privacy.address-reused">Address reused</span>
+    } @else if (addressReuse === 'privacy') {
+      <span class="badge bg-warning me-1" i18n-ngbTooltip="address.privacy.address-reused-privacy-tooltip" ngbTooltip="Received funds more than once, which reduces privacy" placement="bottom" i18n="address.privacy.address-reused">Address reused</span>
+    }
   </td>
 </ng-template>
 
