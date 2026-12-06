@@ -415,6 +415,12 @@ export class BlockFeeRatesGraphComponent implements OnInit {
     // @ts-ignore
     const prevBottom = this.chartOptions.grid.bottom;
     const now = new Date();
+    if (this.chartOptions.legend) {
+      const currentLegend = this.chartInstance.getOption().legend;
+      if (currentLegend?.[0]?.selected) {
+        (this.chartOptions.legend as any).selected = currentLegend[0].selected;
+      }
+    }
     // @ts-ignore
     this.chartOptions.grid.bottom = 40;
     this.chartOptions.backgroundColor = 'var(--active-bg)';
