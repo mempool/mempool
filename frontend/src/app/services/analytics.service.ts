@@ -11,6 +11,8 @@ const SESSION_KEY = 'mlytx';
 const SESSION_TIMEOUT_MS = 6 * 60 * 60 * 1000;
 const SESSION_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const SESSION_TOUCH_INTERVAL_MS = 60_000;
+const FLUSH_SESSION_MS = 1_000;
+const FLUSH_SESSION_JITTER_MS = 1_000;
 const FLUSH_IDLE_MS = 5_000;
 const FLUSH_IDLE_JITTER_MS = 5_000;
 const FLUSH_MAX_MS = 30_000;
@@ -208,7 +210,10 @@ export class AnalyticsService {
     this.idleTimer = setTimeout(() => this.flush(), idleDelay);
 
     if (this.maxTimer === null) {
-      this.maxTimer = setTimeout(() => this.flush(), FLUSH_MAX_MS);
+      const maxDelay = this.buffer[0]?.t === 's'
+        ? FLUSH_SESSION_MS + Math.floor(Math.random() * FLUSH_SESSION_JITTER_MS)
+        : FLUSH_MAX_MS;
+      this.maxTimer = setTimeout(() => this.flush(), maxDelay);
     }
   }
 
@@ -247,19 +252,11 @@ export class AnalyticsService {
     }
     const events = this.buffer;
     this.buffer = [];
-    if (!events.length) {
+    if (events.length) {
+      return { s: this.sessionId, events, td: Date.now() - this.startTime };
+    } else {
       return null;
     }
-    const now = Date.now();
-    if (events[0].t === 's') {
-      // Anchor startTime to when the session-start batch is sent so later batches
-      // stay aligned with the server's recorded first_seen_ms (MAX_DRIFT_MS = 5s).
-      this.startTime = now;
-      this.saveSession(this.sessionId, now);
-      const lastTd = typeof events[events.length - 1].td === 'number' ? events[events.length - 1].td : 0;
-      return { s: this.sessionId, events, td: lastTd };
-    }
-    return { s: this.sessionId, events, td: now - this.startTime };
   }
 
   private trackingAllowed(): boolean {
