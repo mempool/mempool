@@ -22,7 +22,11 @@
 
   <ng-template [ngIf]="!isLoadingAddress && !error">
     @if (pqbFundedCount > 1) {
-      <div class="alert alert-mempool" role="alert" i18n="address.pqb-reuse">This PQB lock was paid {{ pqbFundedCount }} times. Its secrets are one-time: spending it a second time publishes another set and lowers its hash-based security from about 64 to about 45 Grover bits.</div>
+      @if (pqbFundedCountIsLowerBound) {
+        <div class="alert alert-mempool" role="alert" i18n="address.pqb-reuse-at-least">This PQB lock was paid at least {{ pqbFundedCount }} times. Its secrets are one-time: spending it a second time publishes another set and lowers its hash-based security from about 64 to about 45 Grover bits.</div>
+      } @else {
+        <div class="alert alert-mempool" role="alert" i18n="address.pqb-reuse">This PQB lock was paid {{ pqbFundedCount }} times. Its secrets are one-time: spending it a second time publishes another set and lowers its hash-based security from about 64 to about 45 Grover bits.</div>
+      }
     }
     <div class="box">
 
@@ -274,10 +278,12 @@
           <br><br>
           Consider viewing this address on the official Mempool website instead:
         </ng-container>
-          <br>
-          <a href="https://mempool.space/{{ isScriptHashRoute ? 'scripthash' : 'address' }}/{{ addressString }}" target="_blank">https://mempool.space/{{ isScriptHashRoute ? 'scripthash' : 'address' }}/{{ addressString }}</a>
-          <br>
-          <a href="http://mempoolhqx4isw62xs7abwphsq7ldayuidyx2v2oethdhhj6mlo2r6ad.onion/{{ isScriptHashRoute ? 'scripthash' : 'address' }}/{{ addressString }}" target="_blank">http://mempoolhqx4isw62xs7abwphsq7ldayuidyx2v2oethdhhj6mlo2r6ad.onion/{{ isScriptHashRoute ? 'scripthash' : 'address' }}/{{ addressString }}</a>
+          @if (fallbackLinks) {
+            <br>
+            <a [href]="fallbackLinks.clearnet" target="_blank">{{ fallbackLinks.clearnet }}</a>
+            <br>
+            <a [href]="fallbackLinks.onion" target="_blank">{{ fallbackLinks.onion }}</a>
+          }
         }
       </div>
   </ng-template>
