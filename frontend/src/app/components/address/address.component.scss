@@ -40,6 +40,27 @@
   }
 }
 
+.key-exposure-related {
+  th:first-child, th:last-child {
+    width: 25%;
+  }
+
+  @media (max-width: 575.98px) {
+    th, td { padding-inline: 0.25rem; }
+    td { font-size: 0.8125rem; }
+    th:first-child { width: 33%; }
+    th:last-child { width: 31%; }
+  }
+
+  td:first-child {
+    overflow-wrap: anywhere;
+  }
+
+  th:last-child, tr td:last-child {
+    text-align: end;
+  }
+}
+
 h1 {
   margin: 0px;
   padding: 0px;

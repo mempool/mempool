@@ -21,6 +21,8 @@
   <div class="clearfix"></div>
 
   <ng-template [ngIf]="!isLoadingAddress && !error">
+    @let keyExposure = keyExposureAddress$ | async;
+    @let exposure = keyExposure && addressExposure(keyExposure.lookup, chainStats.spent_txo_count, mempoolStats.spent_txo_count);
     @if (pqbFundedCount > 1) {
       @if (pqbFundedCountIsLowerBound) {
         <div class="alert alert-mempool" role="alert" i18n="address.pqb-reuse-at-least">This PQB lock was paid at least {{ pqbFundedCount }} times. Its secrets are one-time: spending it a second time publishes another set and lowers its hash-based security from about 64 to about 45 Grover bits.</div>
@@ -47,6 +49,9 @@
                   <tr><ng-container *ngTemplateOutlet="volumeRow"></ng-container></tr>
                 }
                 <tr><ng-container *ngTemplateOutlet="typeRow"></ng-container></tr>
+                @if (exposure) {
+                  <tr><ng-container *ngTemplateOutlet="keyExposureRow; context: { $implicit: exposure }"></ng-container></tr>
+                }
               </tbody>
             </table>
           </div>
@@ -77,12 +82,55 @@
                   <ng-container *ngTemplateOutlet="spacerCell"></ng-container>
                   <ng-container *ngTemplateOutlet="typeRow"></ng-container>
                 </tr>
+                @if (exposure) {
+                  <tr>
+                    <ng-container *ngTemplateOutlet="keyExposureRow; context: { $implicit: exposure }"></ng-container>
+                    <ng-container *ngTemplateOutlet="spacerCell"></ng-container>
+                    <ng-container *ngTemplateOutlet="emptyTd"></ng-container>
+                  </tr>
+                }
               </tbody>
             </table>
           </div>
         }
       </div>
     </div>
+
+    @if (address.is_pubkey && keyExposure?.related?.length) {
+      <br>
+      <div class="title-tx">
+        <h2 class="text-start" id="key-exposure-related-addresses" i18n="key-exposure.related-title">Same key, other addresses</h2>
+      </div>
+      <div class="box">
+        <table class="table table-borderless table-striped table-fixed key-exposure-related" aria-labelledby="key-exposure-related-addresses">
+          <thead>
+            <tr>
+              <th scope="col" i18n="key-exposure.related-type">Type</th>
+              <th scope="col" i18n="key-exposure.related-address">Address</th>
+              <th scope="col" i18n="key-exposure.related-balance">Balance</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (related of keyExposure.related; track related.address) {
+              <tr>
+                <td class="wrap-cell">{{ related.label }}</td>
+                <td class="text-nowrap" [title]="related.address">
+                  <app-truncate [text]="related.address" [link]="['/address', related.address]"></app-truncate>
+                </td>
+                <td class="wrap-cell">
+                  @let balance = related.balance$ | async;
+                  @if (balance !== null) {
+                    <app-amount [satoshis]="balance" [noFiat]="true"></app-amount>
+                  } @else {
+                    <span aria-label="Balance unavailable" i18n-aria-label="key-exposure.related-balance-unavailable">—</span>
+                  }
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    }
 
     <ng-container *ngIf="(addressTypeInfo?.tapscript && addressTypeInfo?.scripts?.size > 0) || taprootPsbtExpanded"> 
       <br>
@@ -348,6 +396,36 @@
       <fa-icon [icon]="['fas', 'code-fork']" [fixedWidth]="true"></fa-icon>
     </button>
     <app-address-labels *ngIf="!addressTypeInfo?.tapscript" [channel]="exampleChannel" [address]="addressTypeInfo" class="ms-1"></app-address-labels>
+  </td>
+</ng-template>
+
+<ng-template #keyExposureRow let-exposure>
+  <td class="wrap-cell" i18n="@@pubkey.key-exposure-label">Key visibility</td>
+  <td class="wrap-cell">
+    @let zeroBalance = (exposure.state === 'design' || exposure.state === 'reuse') && chainStats.balance + mempoolStats.balance === 0;
+    <ng-template #context>
+      @if (exposure.description) {
+        <span class="d-block">{{ exposure.description }}</span>
+      }
+      @if (exposure.height != null) {
+        @let blocksAgo = stateService.latestBlockHeight - exposure.height;
+        @if (blocksAgo >= 0) {
+          <span i18n="@@pubkey.address-snapshot-age">As of block {{ exposure.height | number }} ({{ blocksAgo | number }} {blocksAgo, plural, =1 {block} other {blocks}} ago)</span>
+        } @else {
+          <span i18n="key-exposure.address-as-of-block">As of block {{ exposure.height | number }}</span>
+        }
+      }
+      @if (zeroBalance) {
+        <span class="d-block" i18n="@@pubkey.address-zero-balance">Coins sent here will have their public key on chain.</span>
+      }
+    </ng-template>
+    <span class="badge" [class.bg-info]="exposure.state === 'design' || exposure.state === 'reuse'"
+      [class.bg-secondary]="exposure.state === 'broadcast' || exposure.state === 'unclassified' || exposure.state === 'unknown'"
+      [class.bg-success]="exposure.state === 'post-quantum'" tabindex="0"
+      [ngbTooltip]="context" placement="bottom" triggers="hover focus" container="body">{{ exposure.label }}</span>
+    @if (exposure.revealedInTxid; as txid) {
+      <span class="d-block" i18n="@@pubkey.revealed-in-tx">Revealed in transaction <app-truncate [text]="txid" [lastChars]="8" [inline]="true" [maxWidth]="140" [link]="['/tx' | relativeUrl, txid]"></app-truncate></span>
+    }
   </td>
 </ng-template>
 

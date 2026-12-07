@@ -3,7 +3,7 @@ import { Env, StateService } from '@app/services/state.service';
 import { Observable, merge, of, Subject, Subscription } from 'rxjs';
 import { tap, takeUntil } from 'rxjs/operators';
 import { ActivatedRoute } from '@angular/router';
-import { getFaqData, restApiDocsData, wsApiDocsData, electrumApiDocsData } from '@app/docs/api-docs/api-docs-data';
+import { getFaqData, getRestApiDocsData, wsApiDocsData, electrumApiDocsData } from '@app/docs/api-docs/api-docs-data';
 import { FaqTemplateDirective } from '@app/docs/faq-template/faq-template.component';
 import { AddressTypeInfo } from '@app/shared/address-utils';
 import { convertTextToBuffer, extractTapLeaves, fillTapTree, TapLeaf } from '@app/shared/transaction.utils';
@@ -104,7 +104,7 @@ export class ApiDocsComponent implements OnInit, AfterViewInit {
     this.hostname = `${document.location.protocol}//${this.hostname}`;
 
     this.faq = getFaqData(this.env.EXPOSED_PUBLIC_KEY_ENABLED);
-    this.restDocs = restApiDocsData;
+    this.restDocs = getRestApiDocsData(this.env.EXPOSED_PUBLIC_KEY_ENABLED);
     this.wsDocs = wsApiDocsData;
     this.electrumDocs = electrumApiDocsData;
 

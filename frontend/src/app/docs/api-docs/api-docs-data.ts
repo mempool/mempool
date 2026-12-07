@@ -2452,7 +2452,7 @@ export const wsApiDocsData = [
 
 ];
 
-export const restApiDocsData = [
+const restApiDocsData = [
   {
     type: 'category',
     category: 'general',
@@ -3413,6 +3413,29 @@ export const restApiDocsData = [
         },
         codeSampleLiquid: emptyCodeSample,
         codeSampleLiquidTestnet: emptyCodeSample,
+      }
+    }
+  },
+  {
+    type: 'endpoint',
+    category: 'addresses',
+    keyVisibilityOnly: true,
+    httpRequestMethod: 'GET',
+    fragment: 'get-key-exposure-address',
+    title: 'GET Address Key Visibility',
+    description: {
+      default: 'Returns the confirmed public key visibility at the indexed block. For a key revealed by a spend or by another script, <code>revealedInTxid</code> identifies the transaction proving the result. Otherwise it is null. Successful responses identify the snapshot in <code>X-Index-Height</code> and <code>X-Index-Hash</code>.',
+    },
+    urlString: '/v1/key-exposure/address/:address',
+    showConditions: [''],
+    showJsExamples: showJsExamplesDefaultFalse,
+    codeExample: {
+      default: {
+        codeTemplate: { curl: '/api/v1/key-exposure/address/%{1}', esModule: '', commonJS: '' },
+        codeSampleMainnet: {
+          ...emptyCodeSample, curl: ['bc1pfeessrawgf'],
+          response: '{"height":978761,"state":"unclassified","reason":null,"category":null,"revealedInTxid":null}',
+        },
       }
     }
   },
@@ -12822,6 +12845,10 @@ export const restApiDocsData = [
     }
   },
 ];
+
+export function getRestApiDocsData(keyVisibilityEnabled: boolean): typeof restApiDocsData {
+  return keyVisibilityEnabled ? restApiDocsData : restApiDocsData.filter(item => !item.keyVisibilityOnly);
+}
 
 const faqData = [
   {
