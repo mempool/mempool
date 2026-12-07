@@ -204,6 +204,9 @@
               <app-mining-pool [slug]="block.extras.pool.slug" [name]="block.extras.pool.name"></app-mining-pool>
             </ng-template>
           </a>
+          @if (block.extras.pool.sv2) {
+            <span class="badge bg-secondary ms-2" i18n="block.sv2" i18n-ngbTooltip="block.sv2-tooltip" ngbTooltip="Coinbase signals Stratum V2" placement="bottom">Sv2</span>
+          }
         </td>
         <td *ngIf="!stateService.env.MINING_DASHBOARD && stateService.env.BASE_MODULE === 'mempool'">
           <span placement="bottom" class="badge"

@@ -229,6 +229,7 @@ export interface BlockExtension {
     minerName?: string;
     minerSlug?: string;
     minerNames: string[] | null;
+    sv2?: boolean;
   }
   orphans?: {
     height: number;

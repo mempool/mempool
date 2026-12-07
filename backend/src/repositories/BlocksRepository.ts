@@ -14,7 +14,7 @@ import config from '../config';
 import chainTips from '../api/chain-tips';
 import blocks from '../api/blocks';
 import transactionUtils from '../api/transaction-utils';
-import { parseDATUMTemplateCreator, parseDMNDTemplateCreator } from '../utils/bitcoin-script';
+import { isSv2Coinbase, parseDATUMTemplateCreator, parseDMNDTemplateCreator } from '../utils/bitcoin-script';
 import poolsUpdater from '../tasks/pools-updater';
 
 interface DatabaseBlock {
@@ -1367,6 +1367,7 @@ class BlocksRepository {
     }
 
     extras.pool.minerNames = this.getPoolMinerNames(extras.pool.name, extras.coinbaseRaw);
+    extras.pool.sv2 = isSv2Coinbase(extras.coinbaseRaw);
 
     blk.extras = <BlockExtension>extras;
     return <BlockExtended>blk;

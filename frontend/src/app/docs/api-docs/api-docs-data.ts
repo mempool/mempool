@@ -3941,7 +3941,8 @@ export const restApiDocsData = [
       "id": 0,
       "name": "Unknown",
       "slug": "unknown",
-      "minerNames": null
+      "minerNames": null,
+      "sv2": false
     },
     "avgFee": 12068,
     "avgFeeRate": 20,
@@ -4017,7 +4018,8 @@ export const restApiDocsData = [
       "id": 0,
       "name": "Unknown",
       "slug": "unknown",
-      "minerNames": null
+      "minerNames": null,
+      "sv2": false
     },
     "avgFee": 877,
     "avgFeeRate": 5,
@@ -4085,7 +4087,8 @@ export const restApiDocsData = [
       "id": 0,
       "name": "Unknown",
       "slug": "unknown",
-      "minerNames": null
+      "minerNames": null,
+      "sv2": false
     },
     "avgFee": 0,
     "avgFeeRate": 0,
@@ -5138,7 +5141,8 @@ export const restApiDocsData = [
         "id": 105,
         "name": "Binance Pool",
         "slug": "binancepool",
-        "minerNames": null
+        "minerNames": null,
+        "sv2": false
       },
       "avgFee": 10038,
       "avgFeeRate": 16,
@@ -5201,7 +5205,8 @@ export const restApiDocsData = [
         "id": 0,
         "name": "Unknown",
         "slug": "unknown",
-        "minerNames": null
+        "minerNames": null,
+        "sv2": false
       },
       "avgFee": 31277,
       "avgFeeRate": 143,
@@ -5264,7 +5269,8 @@ export const restApiDocsData = [
         "id": 0,
         "name": "Unknown",
         "slug": "unknown",
-        "minerNames": null
+        "minerNames": null,
+        "sv2": false
       },
       "avgFee": 0,
       "avgFeeRate": 0,
