@@ -11,6 +11,7 @@ interface IConfig {
     HTTP_PORT: number;
     UNIX_SOCKET_PATH: string;
     SPAWN_CLUSTER_PROCS: number;
+    KEY_EXPOSURE_SOCKET: string;
     API_URL_PREFIX: string;
     POLL_RATE_MS: number;
     CACHE_DIR: string;
@@ -188,6 +189,7 @@ const defaults: IConfig = {
     'HTTP_PORT': 8999,
     'UNIX_SOCKET_PATH': '',
     'SPAWN_CLUSTER_PROCS': 0,
+    'KEY_EXPOSURE_SOCKET': '',
     'API_URL_PREFIX': '/api/v1/',
     'POLL_RATE_MS': 2000,
     'CACHE_DIR': './cache',

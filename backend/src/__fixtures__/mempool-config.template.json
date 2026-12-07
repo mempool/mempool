@@ -9,6 +9,7 @@
     "HTTP_PORT": 1,
     "UNIX_SOCKET_PATH": "/mempool/socket/mempool-bitcoin-mainnet",
     "SPAWN_CLUSTER_PROCS": 2,
+    "KEY_EXPOSURE_SOCKET": "/run/key-exposure/index.sock",
     "API_URL_PREFIX": "__MEMPOOL_API_URL_PREFIX__",
     "AUTOMATIC_POOLS_UPDATE": false,
     "POLL_RATE_MS": 3,

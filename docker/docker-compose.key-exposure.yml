@@ -1,0 +1,9 @@
+version: "3.7"
+
+services:
+  api:
+    environment:
+      MEMPOOL_KEY_EXPOSURE_SOCKET: "/run/key-exposure/index.sock"
+    # Mount the directory so a restarted provider can replace its socket.
+    volumes:
+      - "${KEY_EXPOSURE_SOCKET_DIR:?Set KEY_EXPOSURE_SOCKET_DIR to the directory containing index.sock}:/run/key-exposure:ro"
