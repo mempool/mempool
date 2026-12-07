@@ -14,6 +14,8 @@ import { MinersService } from '@app/services/miners.service';
 const OFFLINE_RETRY_AFTER_MS = 2000;
 const OFFLINE_PING_CHECK_AFTER_MS = 30000;
 const EXPECT_PING_RESPONSE_AFTER_MS = 5000;
+const DEPLOY_RELOAD_MIN_MS = 60_000;
+const DEPLOY_RELOAD_JITTER_MS = 60_000;
 
 const initData = makeStateKey('/api/v1/init-data');
 
@@ -49,6 +51,7 @@ export class WebsocketService {
   private trackingMempoolBlockNetwork: string;
   private stoppingTrackMempoolBlock: any | null = null;
   private latestGitCommit = '';
+  private reloadScheduled = false;
   private onlineCheckTimeout: number;
   private onlineCheckTimeoutTwo: number;
   private subscription: Subscription;
@@ -482,12 +485,11 @@ export class WebsocketService {
 
       if (!this.latestGitCommit) {
         this.latestGitCommit = response.backendInfo.gitCommit;
-      } else {
-        if (this.latestGitCommit !== response.backendInfo.gitCommit) {
-          setTimeout(() => {
-            window.location.reload();
-          }, Math.floor(Math.random() * 60000) + 60000);
-        }
+      } else if (this.latestGitCommit !== response.backendInfo.gitCommit && !this.reloadScheduled) {
+        this.reloadScheduled = true;
+        setTimeout(() => {
+          window.location.reload();
+        }, Math.floor(Math.random() * DEPLOY_RELOAD_JITTER_MS) + DEPLOY_RELOAD_MIN_MS);
       }
     }
 
