@@ -3,7 +3,7 @@ import { Env, StateService } from '@app/services/state.service';
 import { Observable, merge, of, Subject, Subscription } from 'rxjs';
 import { tap, takeUntil } from 'rxjs/operators';
 import { ActivatedRoute } from '@angular/router';
-import { faqData, restApiDocsData, wsApiDocsData, electrumApiDocsData } from '@app/docs/api-docs/api-docs-data';
+import { getFaqData, restApiDocsData, wsApiDocsData, electrumApiDocsData } from '@app/docs/api-docs/api-docs-data';
 import { FaqTemplateDirective } from '@app/docs/faq-template/faq-template.component';
 import { AddressTypeInfo } from '@app/shared/address-utils';
 import { convertTextToBuffer, extractTapLeaves, fillTapTree, TapLeaf } from '@app/shared/transaction.utils';
@@ -62,19 +62,18 @@ export class ApiDocsComponent implements OnInit, AfterViewInit {
     this.mobileViewport = window.innerWidth <= 992;
   }
 
-  ngAfterViewInit() {
-    const that = this;
+  ngAfterViewInit(): void {
     setTimeout( () => {
       if( this.route.snapshot.fragment ) {
-        this.openEndpointContainer( this.route.snapshot.fragment );
         if (document.getElementById( this.route.snapshot.fragment )) {
+          this.openEndpointContainer( this.route.snapshot.fragment );
           const vOffset = ( window.innerWidth <= 992 ) ? 100 : 60;
           window.scrollTo({
             top: document.getElementById( this.route.snapshot.fragment ).offsetTop - vOffset
           });
         }
       }
-      window.addEventListener('scroll', that.onDocScroll, { passive: true });
+      window.addEventListener('scroll', this.onDocScroll, { passive: true });
     }, 1 );
   }
 
@@ -104,7 +103,7 @@ export class ApiDocsComponent implements OnInit, AfterViewInit {
 
     this.hostname = `${document.location.protocol}//${this.hostname}`;
 
-    this.faq = faqData;
+    this.faq = getFaqData(this.env.EXPOSED_PUBLIC_KEY_ENABLED);
     this.restDocs = restApiDocsData;
     this.wsDocs = wsApiDocsData;
     this.electrumDocs = electrumApiDocsData;

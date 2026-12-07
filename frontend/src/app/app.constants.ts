@@ -1,3 +1,5 @@
+export const KEY_EXPOSURE_DASHBOARD_NAME = $localize`:@@pubkey.title:Public Key Visibility Dashboard`;
+
 export const defaultMempoolFeeColors = [
   '007d3d',
   '557d00',
@@ -165,6 +167,14 @@ export const chartColors = [
   '#263238',
   '#801313',
 ];
+export const keyExposureColors = {
+  design: 'var(--key-exposure-design)',
+  reuse: 'var(--key-exposure-reuse)',
+  broadcast: chartColors[37],
+  'post-quantum': chartColors[8],
+  unclassified: 'var(--grey)',
+};
+
 export const originalChartColors = chartColors.slice(1);
 
 export const poolsColor = {

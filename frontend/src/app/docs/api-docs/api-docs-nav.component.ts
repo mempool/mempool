@@ -3,7 +3,7 @@ import { Env, StateService } from '@app/services/state.service';
 import { Subject } from 'rxjs';
 import { takeUntil } from 'rxjs/operators';
 import { restApiDocsData, wsApiDocsData, electrumApiDocsData } from '@app/docs/api-docs/api-docs-data';
-import { faqData } from '@app/docs/api-docs/api-docs-data';
+import { getFaqData } from '@app/docs/api-docs/api-docs-data';
 
 @Component({
   selector: 'app-api-docs-nav',
@@ -41,7 +41,7 @@ export class ApiDocsNavComponent implements OnInit {
     } else if (this.whichTab === 'websocket') {
       this.tabData = wsApiDocsData;
     } else if (this.whichTab === 'faq') {
-      this.tabData = faqData;
+      this.tabData = getFaqData(this.env.EXPOSED_PUBLIC_KEY_ENABLED);
     } else if (this.whichTab === 'electrs') {
       this.tabData = electrumApiDocsData;
     }

@@ -151,6 +151,8 @@ $dropdown-link-active-bg: $active-bg;
   --red: #ff3d00;
   --yellow: #fff000;
   --grey: #7e7e7e;
+  --key-exposure-design: #5d5077;
+  --key-exposure-reuse: #875a1d;
   --tooltip-grey: #b1b1b1;
   --orange: #ff9f00;
   --pink: #e83e8c;
@@ -1566,6 +1568,11 @@ button {
 
 .badge {
   padding: 0.25em 0.4em;
+}
+
+.key-exposure-broadcast,
+.key-exposure-broadcast-marker > span {
+  background-image: repeating-linear-gradient(135deg, color-mix(in srgb, var(--grey) 50%, transparent) 0 2px, transparent 2px 8px);
 }
 
 a.badge:hover, a.badge:focus {

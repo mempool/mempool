@@ -191,6 +191,15 @@ let routes: Routes = [
   ...testnet4Routes,
   ...signetRoutes,
   ...regtestRoutes,
+  ...(browserWindowEnv.EXPOSED_PUBLIC_KEY_ENABLED === true && !browserWindowEnv.ROOT_NETWORK && browserWindowEnv.MAINNET_ENABLED !== false ? [{
+    path: 'public-key-visibility',
+    data: { networkSpecific: true },
+    loadChildren: () => import('@app/key-exposure/key-exposure.routes').then(m => m.KEY_EXPOSURE_ROUTES),
+  }, {
+    path: 'graphs/public-key-visibility',
+    data: { networkSpecific: true },
+    loadChildren: () => import('@app/key-exposure/key-exposure.routes').then(m => m.KEY_EXPOSURE_GRAPH_ROUTES),
+  }] : []),
   {
     path: '',
     pathMatch: 'full',

@@ -10,6 +10,7 @@ import { StorageService } from '@app/services/storage.service';
 import { WebsocketService } from '@app/services/websocket.service';
 import { EnterpriseService } from '@app/services/enterprise.service';
 import { SERVICES_POPUP_ACTION } from '@app/shared/services-popup-action.token';
+import { KEY_EXPOSURE_DASHBOARD_NAME } from '@app/app.constants';
 
 @Component({
   selector: 'app-global-footer',
@@ -21,6 +22,7 @@ import { SERVICES_POPUP_ACTION } from '@app/shared/services-popup-action.token';
 export class GlobalFooterComponent implements OnInit, OnDestroy, OnChanges {
   @Input() user: any = undefined;
 
+  readonly keyExposureDashboardName = KEY_EXPOSURE_DASHBOARD_NAME;
   private destroy$: Subject<any> = new Subject<any>();
   env: Env;
   officialMempoolSpace = this.stateService.env.OFFICIAL_MEMPOOL_SPACE;

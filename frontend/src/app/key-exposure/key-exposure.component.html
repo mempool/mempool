@@ -1,0 +1,202 @@
+@let snapshot = summary();
+<div class="container-xl key-exposure" [class.dashboard-container]="widget">
+  <div class="page-controls">
+    @if (graph) {
+      <a [routerLink]="['/public-key-visibility' | relativeUrl]" [queryParams]="filters()">&laquo; {{ title }}</a>
+    } @else {
+      <h1 class="visually-hidden">{{ title }}</h1>
+    }
+    <div class="page-switches">
+      <div class="widget-toggler" role="group" aria-label="Key visibility filter" i18n-aria-label="@@pubkey.page-filter">
+        <button type="button" class="toggler-option" [class.inactive]="!exposedOnly()"
+          [attr.aria-pressed]="!exposedOnly()" (click)="setFilters(false, unit())"><small i18n="@@pubkey.breakdown-all">all</small></button>
+        <span aria-hidden="true"> | </span>
+        <button type="button" class="toggler-option" [class.inactive]="exposedOnly()"
+          [attr.aria-pressed]="exposedOnly()" (click)="setFilters(true, unit())"><small i18n="@@pubkey.breakdown-exposed">key on chain</small></button>
+      </div>
+      <div class="widget-toggler" role="group" aria-label="Display unit" i18n-aria-label="@@pubkey.page-unit">
+        <button type="button" class="toggler-option" [class.inactive]="unit() === 'value'"
+          [attr.aria-pressed]="unit() === 'value'" (click)="setFilters(exposedOnly(), 'value')"><small i18n="@@pubkey.breakdown-btc">BTC</small></button>
+        <span aria-hidden="true"> | </span>
+        <button type="button" class="toggler-option" [class.inactive]="unit() === 'outputs'"
+          [attr.aria-pressed]="unit() === 'outputs'" (click)="setFilters(exposedOnly(), 'outputs')"><small i18n="@@pubkey.breakdown-outputs">Outputs</small></button>
+      </div>
+    </div>
+  </div>
+
+  @if (widget) {
+    @if (snapshot.status === 'ready') {
+      @let supply = unit() === 'value' ? snapshot.data.utxoValue : snapshot.data.utxoCount;
+      <div class="row stats-row">
+        @for (group of groups(); track group.label) {
+          <section class="col">
+            <h2 class="main-title">
+              <span tabindex="0" [ngbTooltip]="group.definition" triggers="hover focus" container="body">
+                <span class="swatch" [style.background-color]="group.color" [class.key-exposure-broadcast]="group.broadcast"></span>{{ group.label }}
+              </span>
+            </h2>
+            <div class="card">
+              <div class="card-body stat-body">
+                @if (unit() === 'value') {
+                  <div class="summary-value" i18n="@@pubkey.summary-btc">{{ format.btcNumber(group.value) }} <span class="symbol">BTC</span></div>
+                  <small class="muted" i18n="@@pubkey.key-source-share">{{ format.percent(group.value, supply) }} of unspent BTC</small>
+                } @else {
+                  <div class="summary-value">{{ format.count(group.outputs) }}</div>
+                  <small class="muted" i18n="@@pubkey.output-source-share">{{ format.percent(group.outputs, supply) }} of unspent outputs</small>
+                }
+                <div class="exposure-bar" aria-hidden="true">
+                  <span [style.width.%]="supply ? 100 * group[unit()] / supply : 0" [style.background-color]="group.color" [class.key-exposure-broadcast]="group.broadcast"></span>
+                </div>
+              </div>
+            </div>
+          </section>
+        }
+      </div>
+    } @else {
+      <ng-container [ngTemplateOutlet]="requestStatus" [ngTemplateOutletContext]="{ $implicit: snapshot }"></ng-container>
+    }
+  }
+
+  <div class="row row-cols-1" [class.row-cols-md-2]="widget">
+    @for (item of graphs; track item.path) {
+      <section class="col">
+        <div class="card" [class.graph-card]="widget">
+          <div class="card-body">
+            @if (widget) {
+              <h2 class="card-title">
+                <a [routerLink]="['/graphs/public-key-visibility' | relativeUrl, item.path]" [queryParams]="filters()">
+                  {{ item.title }} <fa-icon [icon]="['fas', 'external-link-alt']" size="xs"></fa-icon>
+                </a>
+              </h2>
+            } @else {
+              <div class="graph-heading">
+                <h1>{{ item.title }}</h1>
+                @if (graphInstance()) {
+                  <button type="button" class="btn btn-sm" (click)="downloadGraph()" aria-label="Download chart" i18n-aria-label="key-exposure.download-history">
+                    <fa-icon [icon]="['fas', 'download']"></fa-icon>
+                  </button>
+                }
+              </div>
+            }
+            @switch (item.path) {
+              @case ('history') {
+                <ng-container [ngTemplateOutlet]="historyGraph"></ng-container>
+              }
+              @case ('breakdown') {
+                <ng-container [ngTemplateOutlet]="breakdownGraph"></ng-container>
+              }
+            }
+          </div>
+        </div>
+      </section>
+    }
+    @if (widget) {
+      <div class="col">
+        <section class="card method" aria-labelledby="key-exposure-method-heading">
+          <div class="card-body">
+            <h2 id="key-exposure-method-heading" class="card-title" i18n="@@pubkey.how-measured">How this is measured</h2>
+            <ul class="list-unstyled mb-0">
+              <li><a [routerLink]="['/docs/faq' | relativeUrl]" fragment="what-is-public-key-visibility" i18n="@@pubkey.why-it-matters">Why public key visibility matters</a></li>
+              <li><a [routerLink]="['/docs/faq' | relativeUrl]" fragment="how-is-key-visibility-classified" i18n="@@pubkey.classification-link">How outputs are classified</a></li>
+              <li><a [routerLink]="['/docs/faq' | relativeUrl]" fragment="how-are-key-visibility-totals-calculated" i18n="@@pubkey.totals-calculation-link">How totals are calculated</a></li>
+            </ul>
+            @if (snapshot.status === 'ready') {
+              <a class="snapshot d-inline-block mt-2" [routerLink]="['/block' | relativeUrl, snapshot.data.hash]" i18n="@@pubkey.dashboard-snapshot">Data as of block {{ format.count(snapshot.data.height) }}</a>
+            }
+          </div>
+        </section>
+      </div>
+    }
+  </div>
+</div>
+
+<ng-template #historyGraph>
+  @let history = exposure();
+  @if (history.status === 'ready') {
+    @if (!widget) {
+      <div class="controls">
+        <form class="formRadioGroup">
+          <div class="btn-group" role="group" aria-label="Timespan" i18n-aria-label="key-exposure.timespan">
+            @for (window of windows; track window.span) {
+              <input type="radio" class="btn-check" name="key-exposure-timespan" [id]="'key-exposure-' + window.span"
+                [checked]="exposureWindow().span === window.span" (change)="setTimespan(window.span)">
+              <label class="btn btn-primary btn-sm" [for]="'key-exposure-' + window.span">{{ window.label }}</label>
+            }
+          </div>
+        </form>
+        <form class="formRadioGroup">
+          <div class="btn-group" role="group" aria-label="Value unit" i18n-aria-label="key-exposure.value-unit">
+            <input type="radio" class="btn-check" id="key-exposure-absolute" name="key-exposure-unit" [checked]="!showHistoryPercent()" (change)="historyPercent.set(false)">
+            <label class="btn btn-primary btn-sm" for="key-exposure-absolute">{{ unitLabel() }}</label>
+            <input type="radio" class="btn-check" id="key-exposure-percent" name="key-exposure-unit" [checked]="showHistoryPercent()" [disabled]="!canShowHistoryPercent()" (change)="historyPercent.set(true)">
+            <label class="btn btn-primary btn-sm" for="key-exposure-percent">{{ percentLabel() }}</label>
+          </div>
+        </form>
+        @if (!canShowHistoryPercent()) {
+          <small class="muted" i18n="@@pubkey.missing-utxo-counts">This scan has no historical output totals for percentages.</small>
+        }
+      </div>
+    }
+    @if (isBrowser) {
+      <div class="chart exposure-chart" echarts [initOpts]="exposureInitOptions" [options]="exposureBaseOptions"
+        [merge]="exposureOptions()" (chartInit)="graphInstance.set($event)"></div>
+    }
+  } @else {
+    <ng-container [ngTemplateOutlet]="requestStatus" [ngTemplateOutletContext]="{ $implicit: history, chartClass: 'exposure-chart' }"></ng-container>
+  }
+</ng-template>
+
+<ng-template #breakdownGraph>
+  @if (snapshot.status === 'ready') {
+    @if (isBrowser) {
+      <div class="chart breakdown-chart" echarts [initOpts]="exposureInitOptions" [options]="breakdownOptions()"
+        (chartInit)="graphInstance.set($event)"></div>
+    }
+    @if (!widget) {
+      <table class="table table-sm table-borderless breakdown mb-0">
+        <thead>
+          <tr>
+            <th scope="col" i18n="key-exposure.script-type">Script type</th>
+            <th scope="col" class="number">
+              {{ unitLabel() }}
+            </th>
+          </tr>
+        </thead>
+        @for (group of groups(); track group.label) {
+          <tbody>
+            <tr class="group-heading">
+              <th [attr.scope]="group.rows.length ? 'rowgroup' : 'row'">
+                {{ group.label }}
+              </th>
+              <td class="number">{{ unit() === 'value' ? format.btcAmount(group.value) : format.count(group.outputs) }}</td>
+            </tr>
+            @for (row of group.rows; track row.label) {
+              <tr class="script-row">
+                <th scope="row"><span class="swatch" [style.background-color]="row.color" [class.key-exposure-broadcast]="row.broadcast"></span>{{ row.label }}</th>
+                <td class="number">{{ unit() === 'value' ? format.btcAmount(row.value) : format.count(row.outputs) }}</td>
+              </tr>
+            }
+          </tbody>
+        }
+      </table>
+    }
+  } @else {
+    <ng-container [ngTemplateOutlet]="requestStatus" [ngTemplateOutletContext]="{ $implicit: snapshot }"></ng-container>
+  }
+</ng-template>
+
+<ng-template #loadingChart let-chartClass>
+  <div class="loadingGraphs" [class]="chartClass" role="status" aria-label="Loading public key visibility data" i18n-aria-label="key-exposure.loading-data@@24ea0d1e3732aec57867e934efbf1be6a3d9e606">
+    <div class="spinner-border" aria-hidden="true"></div>
+  </div>
+</ng-template>
+
+<ng-template #requestStatus let-state let-chartClass="chartClass">
+  @if (state.status === 'loading') {
+    <ng-container [ngTemplateOutlet]="loadingChart" [ngTemplateOutletContext]="{ $implicit: chartClass }"></ng-container>
+  } @else if (state.scanPending) {
+    <p class="status" role="status" i18n="@@pubkey.scan-pending">Public key visibility data is not ready yet. Check back later.</p>
+  } @else {
+    <p class="status" role="status" i18n="@@pubkey.load-error">Could not load public key visibility data. Reload the page to try again.</p>
+  }
+</ng-template>

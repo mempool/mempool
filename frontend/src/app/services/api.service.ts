@@ -10,6 +10,7 @@ import { StorageService } from '@app/services/storage.service';
 import { WebsocketResponse } from '@interfaces/websocket.interface';
 import { TxAuditStatus } from '@components/transaction/transaction.component';
 import { MinersService } from '@app/services/miners.service';
+import type { KeyExposureHistory, KeyExposureSummary } from '@interfaces/key-exposure.interface';
 
 @Injectable({
   providedIn: 'root'
@@ -80,6 +81,14 @@ export class ApiService {
 
   list2HStatistics$(): Observable<OptimizedMempoolStats[]> {
     return this.httpClient.get<OptimizedMempoolStats[]>(this.apiBaseUrl + this.apiBasePath + '/api/v1/statistics/2h');
+  }
+
+  getKeyExposureSummary$(): Observable<HttpResponse<KeyExposureSummary>> {
+    return this.httpClient.get<KeyExposureSummary>(this.apiBaseUrl + '/api/v1/key-exposure/summary', { observe: 'response' });
+  }
+
+  getKeyExposureHistory$(): Observable<HttpResponse<KeyExposureHistory>> {
+    return this.httpClient.get<KeyExposureHistory>(this.apiBaseUrl + '/api/v1/key-exposure/exposure', { observe: 'response' });
   }
 
   list24HStatistics$(): Observable<OptimizedMempoolStats[]> {

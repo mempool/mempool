@@ -1,3 +1,5 @@
+import { KEY_EXPOSURE_DASHBOARD_NAME } from '@app/app.constants';
+
 const bitcoinNetworks = ['', 'testnet', 'testnet4', 'signet'];
 const liquidNetworks = ['liquid', 'liquidtestnet'];
 const lightningNetworks = ['', 'testnet', 'signet'];
@@ -12821,7 +12823,7 @@ export const restApiDocsData = [
   },
 ];
 
-export const faqData = [
+const faqData = [
   {
     type: 'category',
     category: 'basics',
@@ -13067,6 +13069,30 @@ export const faqData = [
     type: 'endpoint',
     category: 'advanced',
     showConditions: bitcoinNetworks,
+    keyVisibilityOnly: true,
+    fragment: 'what-is-public-key-visibility',
+    title: $localize`:@@pubkey.faq-title:Why does the ${KEY_EXPOSURE_DASHBOARD_NAME}:DASHBOARD_NAME: track public keys?`,
+  },
+  {
+    type: 'endpoint',
+    category: 'advanced',
+    showConditions: bitcoinNetworks,
+    keyVisibilityOnly: true,
+    fragment: 'how-is-key-visibility-classified',
+    title: $localize`:@@pubkey.faq-classification-title:How does the ${KEY_EXPOSURE_DASHBOARD_NAME}:DASHBOARD_NAME: classify outputs?`,
+  },
+  {
+    type: 'endpoint',
+    category: 'advanced',
+    showConditions: bitcoinNetworks,
+    keyVisibilityOnly: true,
+    fragment: 'how-are-key-visibility-totals-calculated',
+    title: $localize`:@@pubkey.faq-calculation-title:How does the ${KEY_EXPOSURE_DASHBOARD_NAME}:DASHBOARD_NAME: calculate its totals?`,
+  },
+  {
+    type: 'endpoint',
+    category: 'advanced',
+    showConditions: bitcoinNetworks,
     fragment: 'what-is-a-post-quantum-output',
     title: 'What is a post-quantum output?',
   },
@@ -13113,6 +13139,10 @@ export const faqData = [
     title: 'Why do I get an error for certain address lookups on my Mempool instance?',
   }
 ];
+
+export function getFaqData(keyVisibilityEnabled: boolean): typeof faqData {
+  return keyVisibilityEnabled ? faqData : faqData.filter(item => !item.keyVisibilityOnly);
+}
 
 export const electrumApiDocsData = [
   {

@@ -88,6 +88,7 @@ export interface Env {
   WALLET_ENABLED: boolean;
   WALLET_NAV_ENABLED: boolean;
   WALLET_REQUIRES_INVITE: boolean;
+  EXPOSED_PUBLIC_KEY_ENABLED: boolean;
   GIT_COMMIT_HASH_MEMPOOL_SPACE?: string;
   PACKAGE_JSON_VERSION_MEMPOOL_SPACE?: string;
   STRATUM_ENABLED: boolean;
@@ -141,6 +142,7 @@ const defaultEnv: Env = {
   'WALLET_ENABLED': false,
   'WALLET_NAV_ENABLED': false,
   'WALLET_REQUIRES_INVITE': false,
+  'EXPOSED_PUBLIC_KEY_ENABLED': false,
   'STRATUM_ENABLED': false,
   'SERVICES_API': 'https://mempool.space/api/v1/services',
   'TWIDGET_API': 'https://mempool.ninja',
