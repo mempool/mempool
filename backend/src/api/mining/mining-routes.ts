@@ -12,6 +12,10 @@ import AccelerationRepository from '../../repositories/AccelerationRepository';
 import accelerationApi from '../services/acceleration';
 import { handleError } from '../../utils/api';
 
+const HEIGHT_REGEX = /^\d{1,10}$/;
+const TXID_REGEX = /^[a-f0-9]{64}$/i;
+const POOL_SLUG_REGEX = /^[a-z0-9-]+$/;
+
 class MiningRoutes {
   public initRoutes(app: Application) {
     app
@@ -94,6 +98,10 @@ class MiningRoutes {
   }
 
   private async $getPoolBlocks(req: Request, res: Response) {
+    if (req.params.height !== undefined && !HEIGHT_REGEX.test(req.params.height)) {
+      handleError(req, res, 400, 'Invalid block height');
+      return;
+    }
     try {
       const poolBlocks = await BlocksRepository.$getBlocksByPool(
         req.params.slug,
@@ -390,6 +398,10 @@ class MiningRoutes {
   }
 
   private async $getBlockAuditScores(req: Request, res: Response) {
+    if (req.params.height !== undefined && !HEIGHT_REGEX.test(req.params.height)) {
+      handleError(req, res, 400, 'Invalid block height');
+      return;
+    }
     try {
       let height = req.params.height === undefined ? undefined : parseInt(req.params.height, 10);
       if (height == null) {
@@ -406,10 +418,15 @@ class MiningRoutes {
     try {
       const audit = await BlocksAuditsRepository.$getBlockAuditScore(req.params.hash);
 
+      if (!audit) {
+        handleError(req, res, 204, `This block has not been audited.`);
+        return;
+      }
+
       res.header('Pragma', 'public');
       res.header('Cache-control', 'public');
       res.setHeader('Expires', new Date(Date.now() + 1000 * 3600 * 24).toUTCString());
-      res.json(audit || 'null');
+      res.json(audit);
     } catch (e) {
       handleError(req, res, 500, 'Failed to get block audit score');
     }
@@ -431,6 +448,10 @@ class MiningRoutes {
   }
 
   private async $getAccelerationsByHeight(req: Request, res: Response): Promise<void> {
+    if (!HEIGHT_REGEX.test(req.params.height)) {
+      handleError(req, res, 400, 'Invalid block height');
+      return;
+    }
     try {
       res.header('Pragma', 'public');
       res.header('Cache-control', 'public');
@@ -462,6 +483,11 @@ class MiningRoutes {
   }
 
   private async $getAccelerationTotals(req: Request, res: Response): Promise<void> {
+    const { pool, interval } = req.query;
+    if ((pool !== undefined && (typeof pool !== 'string' || !POOL_SLUG_REGEX.test(pool))) || (interval !== undefined && typeof interval !== 'string')) {
+      handleError(req, res, 400, 'Invalid pool or interval');
+      return;
+    }
     try {
       res.header('Pragma', 'public');
       res.header('Cache-control', 'public');
@@ -470,7 +496,7 @@ class MiningRoutes {
         handleError(req, res, 400, 'Acceleration data is not available.');
         return;
       }
-      res.status(200).send(await AccelerationRepository.$getAccelerationTotals(<string>req.query.pool, <string>req.query.interval));
+      res.status(200).send(await AccelerationRepository.$getAccelerationTotals(pool, interval));
     } catch (e) {
       handleError(req, res, 500, 'Failed to get acceleration totals');
     }
@@ -495,6 +521,10 @@ class MiningRoutes {
     res.setHeader('Pragma', 'no-cache');
     res.setHeader('Cache-control', 'private, no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0');
     res.setHeader('expires', -1);
+    if (!TXID_REGEX.test(req.params.txid)) {
+      handleError(req, res, 400, 'Invalid transaction ID');
+      return;
+    }
     try {
       accelerationApi.accelerationRequested(req.params.txid);
       res.status(200).send();
