@@ -3440,6 +3440,29 @@ const restApiDocsData = [
     }
   },
   {
+    type: 'endpoint',
+    category: 'addresses',
+    keyVisibilityOnly: true,
+    httpRequestMethod: 'POST',
+    fragment: 'post-key-exposure-scripts',
+    title: 'POST Script Key Visibility',
+    description: {
+      default: 'Submit a JSON object containing a <code>scripts</code> array of up to 1,000 hex-encoded scripts. Results follow input order and include duplicates. Each result has the address lookup fields <code>state</code>, <code>reason</code>, <code>category</code> and <code>revealedInTxid</code>. The decoded request limit is 256 KiB.',
+    },
+    urlString: '/v1/key-exposure/scripts',
+    showConditions: [''],
+    showJsExamples: showJsExamplesDefaultFalse,
+    codeExample: {
+      default: {
+        codeTemplate: { curl: '%{1}" "[[hostname]]/api/v1/key-exposure/scripts', esModule: '', commonJS: '' },
+        codeSampleMainnet: {
+          ...emptyCodeSample, curl: ['{\\"scripts\\":[\\"\\"]}'], headers: 'Content-Type: application/json',
+          response: '{"height":978761,"results":[{"state":"unclassified","reason":null,"category":null,"revealedInTxid":null}]}',
+        },
+      }
+    }
+  },
+  {
     type: 'category',
     category: 'assets',
     fragment: 'assets',

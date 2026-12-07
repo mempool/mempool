@@ -15,10 +15,11 @@ import {
   startWith,
   repeat,
   take,
-  distinctUntilChanged
+  distinctUntilChanged,
+  observeOn
 } from 'rxjs/operators';
 import { Transaction } from '@interfaces/electrs.interface';
-import { of, merge, Subscription, Observable, Subject, from, throwError, combineLatest, BehaviorSubject, timer } from 'rxjs';
+import { of, merge, Subscription, Observable, Subject, from, throwError, combineLatest, BehaviorSubject, timer, ReplaySubject, asapScheduler } from 'rxjs';
 import { StateService } from '@app/services/state.service';
 import { CacheService } from '@app/services/cache.service';
 import { WebsocketService } from '@app/services/websocket.service';
@@ -40,6 +41,7 @@ import { ZONE_SERVICE } from '@app/injection-tokens';
 import { MiningService, MiningStats } from '@app/services/mining.service';
 import { ETA, EtaService } from '@app/services/eta.service';
 import { AnalyticsService } from '@app/services/analytics.service';
+import { getKeyExposureScripts, getKeyExposureBadges } from './key-exposure-tx';
 
 export interface Pool {
   id: number;
@@ -76,6 +78,23 @@ const DUPLICATE_TX_BLOCKS: Record<string, [number, number]> = {
 })
 export class TransactionComponent implements OnInit, AfterViewInit, OnDestroy {
   network = '';
+  readonly keyExposureOutspends$ = new ReplaySubject<Transaction | null>(1);
+  private readonly keyExposureSpends$ = this.keyExposureOutspends$.pipe(observeOn(asapScheduler));
+  readonly keyExposureBadges$ = this.keyExposureSpends$.pipe(
+    distinctUntilChanged((previous, current) => previous?.txid === current?.txid),
+    switchMap(tx => {
+      if (!tx || !this.stateService.env.EXPOSED_PUBLIC_KEY_ENABLED || !this.stateService.isMainnet()) {
+        return of(null);
+      }
+      const scripts = tx.vout.length <= 1000 ? getKeyExposureScripts(tx) : null;
+      const lookup$ = scripts ? this.apiService.getKeyExposureScripts$(scripts).pipe(startWith(null)) : of(null);
+      return combineLatest([lookup$, this.keyExposureSpends$]).pipe(
+        filter(([, current]) => current?.txid === tx.txid),
+        map(([lookup, current]) => getKeyExposureBadges(current, scripts ?? [], lookup)),
+        catchError(() => of(null)),
+      );
+    }),
+  );
   tx: Transaction;
   txId: string;
   txInBlockIndex: number;
@@ -1088,6 +1107,7 @@ export class TransactionComponent implements OnInit, AfterViewInit, OnDestroy {
     this.gotInitialPosition = false;
     this.error = undefined;
     this.tx = null;
+    this.keyExposureOutspends$.next(null);
     this.txChanged$.next(true);
     this.setFeatures();
     this.waitingForTransaction = false;

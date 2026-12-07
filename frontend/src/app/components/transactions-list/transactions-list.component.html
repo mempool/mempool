@@ -351,6 +351,26 @@
                   </ng-template>
                   <div>
                     <app-address-labels [vout]="vout" [channel]="tx._channels && tx._channels.outputs[vindex] ? tx._channels.outputs[vindex] : null"></app-address-labels>
+                    @if (keyExposureBadges?.[vindex]; as badge) {
+                      <ng-template #exposureTip>
+                        {{ badge.reason }}
+                        @if (badge.revealedInTxid; as txid) {
+                          <span class="d-block" i18n="@@pubkey.revealed-in-tx">Revealed in transaction <app-truncate [text]="txid" [lastChars]="8" [inline]="true" [maxWidth]="140" [link]="['/tx' | relativeUrl, txid]"></app-truncate></span>
+                        }
+                        @if (badge.height != null) {
+                          <span class="d-block" i18n="Key visibility snapshot height@@pubkey.transaction-height">As of block {{ badge.height | number }}</span>
+                        }
+                      </ng-template>
+                      <a [routerLink]="badge.revealedInTxid ? ['/tx' | relativeUrl, badge.revealedInTxid] : null" class="badge rounded-pill me-1" [class.bg-info]="badge.category !== 'post-quantum'"
+                        [class.bg-success]="badge.category === 'post-quantum'" tabindex="0"
+                        [ngbTooltip]="exposureTip" [closeDelay]="250" placement="bottom" triggers="hover focus" container="body">
+                        @if (badge.category === 'post-quantum') {
+                          <ng-container i18n="@@pubkey.address-post-quantum">Post-quantum script</ng-container>
+                        } @else {
+                          <ng-container i18n="key-exposure.key-exposed|Output key visibility badge@@eddbd01f981fa1edabd5ebbd1e46078c61bd1716">Key on chain</ng-container>
+                        }
+                      </a>
+                    }
                   </div>
                   <ng-template #scriptpubkey_type>
                     <ng-template [ngIf]="vout.pegout" [ngIfElse]="defaultscriptpubkey_type">

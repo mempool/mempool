@@ -8,6 +8,11 @@ interface KeyExposureScript {
   revealedInTxid: string | null;
 }
 
+export interface KeyExposureScripts {
+  height: number;
+  results: KeyExposureScript[];
+}
+
 export interface KeyExposureRelatedAddress {
   kind: 'p2pkh-compressed' | 'p2pkh-uncompressed' | 'p2wpkh' | 'p2sh-p2wpkh';
   address: string;

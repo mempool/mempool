@@ -17,6 +17,7 @@ import { Inscription } from '@app/shared/ord/inscription.utils';
 import { Etching, Runestone } from '@app/shared/ord/rune.utils';
 import { ADDRESS_SIMILARITY_THRESHOLD, AddressMatch, AddressSimilarity, AddressType, AddressTypeInfo, checkedCompareAddressStrings, detectAddressType } from '@app/shared/address-utils';
 import { processInputSignatures, Sighash, SigInfo, SighashLabels, parseTaproot } from '@app/shared/transaction.utils';
+import type { KeyExposureBadges } from '@components/transaction/key-exposure-tx';
 import { ActivatedRoute } from '@angular/router';
 import { SighashFlag } from '@app/shared/transaction.utils';
 import { extractInputWitnessScriptHex, extractLastPushHex, postQuantumLockMarkers, postQuantumScheme, postQuantumUnlockMarkers, scriptHash } from '@app/shared/script.utils';
@@ -38,6 +39,7 @@ export class TransactionsListComponent implements OnInit, OnChanges, OnDestroy {
   @Input() cached: boolean = false;
   @Input() showConfirmations = false;
   @Input() transactionPage = false;
+  @Input() keyExposureBadges: KeyExposureBadges;
   @Input() errorUnblinded = false;
   @Input() paginated = false;
   @Input() inputIndex: number;
@@ -52,6 +54,7 @@ export class TransactionsListComponent implements OnInit, OnChanges, OnDestroy {
   @Input() forceSignaturesMode: SignaturesMode = null;
 
   @Output() loadMore = new EventEmitter();
+  @Output() outspendsChanged = new EventEmitter<Transaction>();
 
   latestBlock$: Observable<BlockExtended>;
   outspendsSubscription: Subscription;
@@ -149,6 +152,7 @@ export class TransactionsListComponent implements OnInit, OnChanges, OnDestroy {
               const tx = txByTxid.get(txIds[i]);
               if (tx) {
                 tx._outspends = outspend;
+                if (this.transactionPage) { this.outspendsChanged.emit(tx); }
               }
             });
             this.ref.markForCheck();
@@ -164,6 +168,7 @@ export class TransactionsListComponent implements OnInit, OnChanges, OnDestroy {
                 vin: utxoSpent[i].vin,
               };
             }
+            if (this.transactionPage) { this.outspendsChanged.emit(this.transactions[0]); }
           }),
         ),
         this.refreshChannels$
@@ -345,6 +350,8 @@ export class TransactionsListComponent implements OnInit, OnChanges, OnDestroy {
       const txIds = this.transactions.filter((tx) => !tx._outspends).map((tx) => tx.txid);
       if (txIds.length && !this.cached) {
         this.refreshOutspends$.next(txIds);
+      } else if (this.transactionPage && !this.cached && this.transactions[0]._outspends) {
+        this.outspendsChanged.emit(this.transactions[0]);
       }
       if (this.stateService.networkSupportsLightning()) {
         const txIds = this.transactions.filter((tx) => !tx._channels).map((tx) => tx.txid);
