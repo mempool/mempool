@@ -19,6 +19,7 @@ import { ADDRESS_SIMILARITY_THRESHOLD, AddressMatch, AddressSimilarity, AddressT
 import { processInputSignatures, Sighash, SigInfo, SighashLabels, parseTaproot } from '@app/shared/transaction.utils';
 import { ActivatedRoute } from '@angular/router';
 import { SighashFlag } from '@app/shared/transaction.utils';
+import { extractInputWitnessScriptHex, extractLastPushHex, postQuantumLockMarkers, postQuantumScheme, postQuantumUnlockMarkers, scriptHash } from '@app/shared/script.utils';
 
 @Component({
   selector: 'app-transactions-list',
@@ -260,6 +261,27 @@ export class TransactionsListComponent implements OnInit, OnChanges, OnDestroy {
 
         if (this.addresses?.length) {
           tx['addressValue'] = getAddressActivity(tx, this.addresses).value;
+        }
+
+        for (const vout of [...tx.vout, ...tx.vin.map(vin => vin.prevout).filter(prevout => prevout)]) {
+          if (vout.scriptpubkey_type !== 'op_return') {
+            vout.postQuantumScheme ??= postQuantumScheme(vout.scriptpubkey);
+            vout.postQuantumScriptHash ??= vout.postQuantumScheme && scriptHash(vout.scriptpubkey);
+            if (vout.postQuantumScheme && vout.postQuantumMarkers === undefined) {
+              vout.postQuantumMarkers = postQuantumLockMarkers(vout.scriptpubkey);
+            }
+          }
+        }
+        for (const vin of tx.vin) {
+          if (vin.prevout?.postQuantumScheme && vin.postQuantumUnlockMarkers === undefined) {
+            vin.postQuantumUnlockMarkers = postQuantumUnlockMarkers(vin.prevout.postQuantumScheme, vin.scriptsig_asm);
+          }
+          if (vin.inner_witnessscript_asm && vin.postQuantumWitnessMarkers === undefined) {
+            vin.postQuantumWitnessMarkers = postQuantumLockMarkers(extractInputWitnessScriptHex(vin));
+          }
+          if (vin.inner_redeemscript_asm && vin.postQuantumRedeemMarkers === undefined) {
+            vin.postQuantumRedeemMarkers = postQuantumLockMarkers(extractLastPushHex(vin.scriptsig));
+          }
         }
 
         if (!this.blockTime && tx.status.block_time && this.currency) {

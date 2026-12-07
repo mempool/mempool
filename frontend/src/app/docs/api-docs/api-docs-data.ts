@@ -6567,7 +6567,7 @@ export const restApiDocsData = [
     fragment: 'get-reward-stats',
     title: 'GET Reward Stats',
     description: {
-      default: 'Returns block reward and total transactions confirmed for the past <code>:blockCount</code> blocks.'
+      default: 'Returns block reward and total transactions confirmed for the past <code>:blockCount</code> blocks. <code>:blockCount</code> can be at most 52,560 (about one year of blocks).'
     },
     urlString: '/v1/mining/reward-stats/:blockCount',
     showConditions: bitcoinNetworks,
@@ -13062,6 +13062,13 @@ export const faqData = [
     showConditions: bitcoinNetworks,
     fragment: 'how-can-i-share-or-verify-taproot-scripts',
     title: 'How can I share or verify Taproot scripts?',
+  },
+  {
+    type: 'endpoint',
+    category: 'advanced',
+    showConditions: bitcoinNetworks,
+    fragment: 'what-is-a-post-quantum-output',
+    title: 'What is a post-quantum output?',
   },
   {
     type: 'category',

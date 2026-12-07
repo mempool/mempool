@@ -253,6 +253,7 @@ export const TransactionFlags = {
   p2wpkh:                                             0b00010000_00000000n,
   p2wsh:                                              0b00100000_00000000n,
   p2tr:                                               0b01000000_00000000n,
+  post_quantum:                                       0b10000000_00000000n,
   // behavior
   cpfp_parent:                               0b00000001_00000000_00000000n,
   cpfp_child:                                0b00000010_00000000_00000000n,
@@ -328,6 +329,10 @@ export interface BlockExtended extends IEsploraApi.Block {
   extras: BlockExtension;
   canonical?: string;
   indexVersion?: number;
+}
+
+export interface StaleTipBlock extends Pick<BlockExtended, 'id' | 'height' | 'timestamp' | 'size' | 'weight' | 'tx_count'> {
+  extras: Pick<BlockExtension, 'medianFee' | 'feeRange' | 'pool' | 'firstSeen'>;
 }
 
 export interface BlockSummary {

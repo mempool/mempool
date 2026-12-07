@@ -194,6 +194,7 @@ export class StateService {
   mempoolTxPosition$ = new BehaviorSubject<{ txid: string, position: MempoolPosition, cpfp: CpfpInfo | null, accelerationPositions?: AccelerationPosition[] }>(null);
   mempoolRemovedTransactions$ = new Subject<Transaction>();
   multiAddressTransactions$ = new Subject<{ [address: string]: { mempool: Transaction[], confirmed: Transaction[], removed: Transaction[] }}>();
+  multiScriptPubkeyTransactions$ = new Subject<{ [scriptpubkey: string]: { mempool: Transaction[], confirmed: Transaction[], removed: Transaction[] }}>();
   /** The startTrackAddresses() request the server refused. */
   trackAddressesError$ = new Subject<number>();
   blockTransactions$ = new Subject<Transaction>();
