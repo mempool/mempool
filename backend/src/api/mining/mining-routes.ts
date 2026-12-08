@@ -34,6 +34,7 @@ class MiningRoutes {
       .get(config.MEMPOOL.API_URL_PREFIX + 'mining/blocks/rewards/:interval', this.$getHistoricalBlockRewards)
       .get(config.MEMPOOL.API_URL_PREFIX + 'mining/blocks/fee-rates/:interval', this.$getHistoricalBlockFeeRates)
       .get(config.MEMPOOL.API_URL_PREFIX + 'mining/blocks/fee-rates/:interval/precise', this.$getHistoricalBlockFeeRatesPrecise)
+      .get(config.MEMPOOL.API_URL_PREFIX + 'mining/blocks/min-fee-rate/:interval', this.$getMinFeeRates)
       .get(config.MEMPOOL.API_URL_PREFIX + 'mining/blocks/sizes-weights/:interval', this.$getHistoricalBlockSizeAndWeight)
       .get(config.MEMPOOL.API_URL_PREFIX + 'mining/difficulty-adjustments/:interval', this.$getDifficultyAdjustments)
       .get(config.MEMPOOL.API_URL_PREFIX + 'mining/blocks/predictions/:interval', this.$getHistoricalBlocksHealth)
@@ -292,6 +293,41 @@ class MiningRoutes {
       res.json(blockFeeRates);
     } catch (e) {
       handleError(req, res, 500, 'Failed to get precise historical block fee rates');
+    }
+  }
+
+  private async $getMinFeeRates(req: Request, res: Response) {
+    try {
+      if (!/^(24h|3d|1w|1m|3m|6m|1y|2y|3y|4y|all)$/.test(req.params.interval)) {
+        handleError(req, res, 400, 'Invalid time period');
+        return;
+      }
+      if (config.MEMPOOL.NETWORK !== 'mainnet') {
+        handleError(req, res, 400, 'Minimum daily fee rates are only available on mainnet.');
+        return;
+      }
+      if (!config.MEMPOOL_SERVICES.ACCELERATIONS) {
+        handleError(req, res, 400, 'Minimum daily fee rates are not available on this instance.');
+        return;
+      }
+      // No acceleration sync check here, on purpose: the indexer only computes a block once
+      // accelerations are synced to the tip, saving an acceleration invalidates its block,
+      // and a day is only published once the tip's median time past has left it. Whatever
+      // this returns is final, and a 503 would hide the series for a while after every block.
+      const minFeeRates = await mining.$getMinFeeRates(req.params.interval);
+      // Unfiltered count, like every other route here: it feeds the frontend's period
+      // button guards, which need the full history to know which periods exist.
+      const coverage = await BlocksRepository.$getMinFeeRateCoverage();
+      res.header('Pragma', 'public');
+      res.header('Cache-control', 'public');
+      res.header('X-total-count', coverage.count.toString());
+      if (coverage.firstDay !== null) {
+        res.header('X-Coverage-Start', coverage.firstDay.toString());
+      }
+      res.setHeader('Expires', new Date(Date.now() + 1000 * 60).toUTCString());
+      res.json(minFeeRates);
+    } catch (e) {
+      handleError(req, res, 500, 'Failed to get minimum daily fee rates');
     }
   }
 
