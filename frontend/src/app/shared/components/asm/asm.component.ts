@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, EventEmitter, Input, Output, SimpleChanges } from '@angular/core';
-import { SigInfo, SighashLabels } from '@app/shared/transaction.utils';
+import { getSigLabel, SigInfo, SighashLabels } from '@app/shared/transaction.utils';
 import { detectTimelockTooltips } from '@app/shared/script.utils';
 
 @Component({
@@ -27,6 +27,7 @@ export class AsmComponent {
 
   instructions: { instruction: string, args: string[], timelockTooltip?: string }[] = [];
   sighashLabels: Record<number, string> = SighashLabels;
+  getSigLabel = getSigLabel;
 
   ngOnInit(): void {
     this.parseASM();

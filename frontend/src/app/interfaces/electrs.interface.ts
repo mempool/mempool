@@ -82,6 +82,7 @@ export interface Vin {
   isInscription?: boolean;
   // post-quantum locks
   postQuantumUnlockMarkers?: Record<number, string> | null;
+  postQuantumWitnessUnlockMarkers?: Record<number, string> | null;
   postQuantumWitnessMarkers?: Record<number, string> | null;
   postQuantumRedeemMarkers?: Record<number, string> | null;
   // temporary field for extracted raw simplicity scripts
