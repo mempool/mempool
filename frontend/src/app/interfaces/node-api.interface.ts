@@ -543,3 +543,9 @@ export interface StaleTip extends ChainTip {
   resolvedBy?: StaleTipBlock;
   txOverlap?: TxOverlap;
 }
+
+export interface MinFeeRateDay {
+  minRate: number;
+  minHeight: number;
+  timestamp: number; // unix seconds, UTC midnight
+}

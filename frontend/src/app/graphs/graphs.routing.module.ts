@@ -2,6 +2,7 @@ import { NgModule } from '@angular/core';
 import { RouterModule, Routes } from '@angular/router';
 import { BlockHealthGraphComponent } from '@components/block-health-graph/block-health-graph.component';
 import { BlockFeeRatesGraphComponent } from '@components/block-fee-rates-graph/block-fee-rates-graph.component';
+import { MinFeeRateGraphComponent } from '@components/min-fee-rate-graph/min-fee-rate-graph.component';
 import { BlockFeesGraphComponent } from '@components/block-fees-graph/block-fees-graph.component';
 import { BlockFeesSubsidyGraphComponent } from '@components/block-fees-subsidy-graph/block-fees-subsidy-graph.component';
 import { BlockRewardsGraphComponent } from '@components/block-rewards-graph/block-rewards-graph.component';
@@ -163,6 +164,11 @@ const routes: Routes = [
             path: 'mining/block-fee-rates',
             data: { networks: ['bitcoin'] },
             component: BlockFeeRatesGraphComponent,
+          },
+          {
+            path: 'mining/min-fee-rate',
+            data: { networks: ['bitcoin'], networkSpecific: true, onlySubnet: [''] },
+            component: MinFeeRateGraphComponent,
           },
           {
             path: 'mining/block-sizes-weights',
