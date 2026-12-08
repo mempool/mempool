@@ -27,7 +27,7 @@ describe('isSv2Coinbase', () => {
     expect(isSv2Coinbase(coinbaseRaw)).toBe(true);
   });
 
-  test('detects Sv2 after the 0x00 delimiter DMND uses', () => {
+  test('detects Sv2 after the 0x00 delimiter DMND uses (synthetic: no DMND block has signalled Sv2)', () => {
     const tag = Buffer.from('Sv2/DMND/GM/', 'utf8').toString('hex');
     expect(isSv2Coinbase(HEIGHT_PUSH + '00' + tag + '00' + EXTRANONCE_PUSH)).toBe(true);
   });
@@ -52,6 +52,27 @@ describe('isSv2Coinbase', () => {
   test('needs the pool and miner tag separators', () => {
     expect(isSv2Coinbase(coinbaseWithPushes('Sv2/'))).toBe(false);
     expect(isSv2Coinbase(coinbaseWithPushes('Sv2/pool/'))).toBe(false);
+  });
+
+  test('takes the separators only from the tag itself', () => {
+    const sv2PoolOnly = '09' + Buffer.from('Sv2/pool/', 'utf8').toString('hex');
+    // a 47-byte extranonce push starts with 0x2f, which is '/'
+    expect(isSv2Coinbase(HEIGHT_PUSH + sv2PoolOnly + '2f' + '00'.repeat(47))).toBe(false);
+    // a separate push of '//' after the tag
+    expect(isSv2Coinbase(coinbaseWithPushes('Sv2/', '//'))).toBe(false);
+    // an extranonce that happens to contain 2f2f
+    expect(isSv2Coinbase(HEIGHT_PUSH + '04' + Buffer.from('Sv2/', 'utf8').toString('hex') + '14' + '2f2f' + '00'.repeat(18))).toBe(false);
+  });
+
+  test('reads a tag pushed with OP_PUSHDATA1', () => {
+    const tag = Buffer.from('Sv2/' + 'p'.repeat(80) + '/miner/', 'utf8');
+    expect(isSv2Coinbase(HEIGHT_PUSH + '4c' + tag.length.toString(16).padStart(2, '0') + tag.toString('hex') + EXTRANONCE_PUSH)).toBe(true);
+  });
+
+  test('rejects malformed hex', () => {
+    const valid = coinbaseWithPushes('Sv2/pool/miner/');
+    expect(isSv2Coinbase(valid + '0')).toBe(false);
+    expect(isSv2Coinbase('zz' + valid.slice(2))).toBe(false);
   });
 
   test('handles empty and short coinbases', () => {
