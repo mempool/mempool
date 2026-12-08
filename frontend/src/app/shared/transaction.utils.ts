@@ -177,7 +177,7 @@ export interface SigInfo {
 export function getSigLabel(sig: SigInfo): string {
   const base = SighashLabels[sig.sighash];
   if (sig.pqPuzzle) {
-    return `${base} (${sig.pqPuzzle} puzzle signature)`;
+    return $localize`:@@pq.sig.puzzle-signature:${base}:sighash: (${sig.pqPuzzle}:scheme: puzzle signature)`;
   }
   return base;
 }
@@ -287,7 +287,8 @@ export function processInputSignatures(vin: Vin): SigInfo[] {
   }
   const addressType = vin.prevout?.scriptpubkey_type as AddressType;
   const bareScheme = addressType !== 'op_return' ? postQuantumScheme(vin.prevout?.scriptpubkey) : undefined;
-  const witnessScript = extractInputWitnessScriptHex(vin);
+  // PQSB needs ECDSA signatures, so a taproot script is never PQSB: skip parsing it (inscriptions can be megabytes)
+  const witnessScript = addressType !== 'v1_p2tr' ? extractInputWitnessScriptHex(vin) : undefined;
   const witnessScheme = witnessScript ? postQuantumScheme(witnessScript) : undefined;
   const redeemScript = addressType === 'p2sh' && !vin.witness?.length ? extractLastPushHex(vin.scriptsig) : undefined;
   const redeemScheme = redeemScript ? postQuantumScheme(redeemScript) : undefined;

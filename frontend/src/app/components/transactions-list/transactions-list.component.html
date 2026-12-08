@@ -68,12 +68,13 @@
                           @if (idx < 7) {
                             <span
                               class="sig sig-key sighash-{{sig.sighash}}"
+                              [class.sig-puzzle]="sig.pqPuzzle"
                               (mouseenter)="showSigInfo(i, vindex, sig)"
                               (mouseleave)="hideSigInfo()"
-                              [ngbTooltip]="sighashLabels[sig.sighash]"
+                              [ngbTooltip]="getSigLabel(sig)"
                               [class.hovered]="selectedSig && selectedSig.txIndex === i && selectedSig.vindex === vindex && selectedSig.sig === sig"
                             >
-                              <fa-icon [icon]="['fas', 'key']" [fixedWidth]="true"></fa-icon>
+                              <fa-icon [icon]="['fas', sig.pqPuzzle ? 'atom' : 'key']" [fixedWidth]="true"></fa-icon>
                             </span>
                           }
                         }
