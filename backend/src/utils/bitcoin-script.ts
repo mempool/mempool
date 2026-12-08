@@ -558,7 +558,10 @@ export function isSv2Coinbase(coinbaseRaw: string): boolean {
   if (lead === 0x00) {
     // DMND puts the tag after a 0x00 delimiter and ends it with another
     const delimiter = bytes.indexOf(0x00, start);
-    end = delimiter === -1 ? bytes.length : delimiter;
+    if (delimiter === -1) {
+      return false;
+    }
+    end = delimiter;
   } else if (lead >= 0x01 && lead <= 0x4b) {
     end = start + lead;
   } else if (lead === 0x4c) {

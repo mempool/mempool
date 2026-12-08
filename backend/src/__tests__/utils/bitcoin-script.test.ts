@@ -63,17 +63,34 @@ describe('isSv2Coinbase', () => {
     expect(isSv2Coinbase(coinbaseWithPushes('Sv2/', '//'))).toBe(false);
     // an extranonce that happens to contain 2f2f
     expect(isSv2Coinbase(HEIGHT_PUSH + '04' + Buffer.from('Sv2/', 'utf8').toString('hex') + '14' + '2f2f' + '00'.repeat(18))).toBe(false);
+    // DMND layout: the closing 0x00 ends the tag, and without one there is no tag
+    const dmndPoolOnly = Buffer.from('Sv2/DMND/', 'utf8').toString('hex');
+    expect(isSv2Coinbase(HEIGHT_PUSH + '00' + dmndPoolOnly + '00' + EXTRANONCE_PUSH)).toBe(false);
+    expect(isSv2Coinbase(HEIGHT_PUSH + '00' + dmndPoolOnly + EXTRANONCE_PUSH)).toBe(false);
+    // OP_PUSHDATA1 reads only its own length
+    expect(isSv2Coinbase(HEIGHT_PUSH + '4c09' + Buffer.from('Sv2/pool/', 'utf8').toString('hex') + EXTRANONCE_PUSH)).toBe(false);
+  });
+
+  test('rejects a push longer than the coinbase', () => {
+    expect(isSv2Coinbase(HEIGHT_PUSH + '20' + Buffer.from('Sv2/a/b/', 'utf8').toString('hex'))).toBe(false);
+  });
+
+  test('reads the tag after a height push of any length', () => {
+    // height 300 is a 2-byte push
+    expect(isSv2Coinbase('022c01' + coinbaseWithPushes('Sv2/pool/miner/').slice(HEIGHT_PUSH.length))).toBe(true);
   });
 
   test('reads a tag pushed with OP_PUSHDATA1', () => {
-    const tag = Buffer.from('Sv2/' + 'p'.repeat(80) + '/miner/', 'utf8');
-    expect(isSv2Coinbase(HEIGHT_PUSH + '4c' + tag.length.toString(16).padStart(2, '0') + tag.toString('hex') + EXTRANONCE_PUSH)).toBe(true);
+    // 81 bytes, over the 75 a direct push can hold; the scriptSig stays within the 100-byte coinbase limit
+    const tag = Buffer.from('Sv2/' + 'p'.repeat(70) + '/miner/', 'utf8');
+    expect(isSv2Coinbase(HEIGHT_PUSH + '4c' + tag.length.toString(16).padStart(2, '0') + tag.toString('hex'))).toBe(true);
   });
 
   test('rejects malformed hex', () => {
     const valid = coinbaseWithPushes('Sv2/pool/miner/');
     expect(isSv2Coinbase(valid + '0')).toBe(false);
     expect(isSv2Coinbase('zz' + valid.slice(2))).toBe(false);
+    expect(isSv2Coinbase(valid + 'zz')).toBe(false);
   });
 
   test('handles empty and short coinbases', () => {
