@@ -803,8 +803,10 @@ export function postQuantumLockMarkers(hex: string | undefined): Record<number, 
   }
 
   const markers: Record<number, string> = {};
-  // a Binohash-family script that also passes the PQSB checks is Legacy PQSB: name its parts as Espresso's docs do
-  const pqsbLegacy = !!binohash && (pqsbRounds.length > 0 || structuralPqsb);
+  // a Binohash-family script that also passes the PQSB checks is Legacy PQSB: name its parts as Espresso's docs do.
+  // QSB and PQB variants are named first, as in postQuantumScheme, so they keep their own labels.
+  const pqsbLegacy = !!binohash && (binohash.variant === 'poc' || binohash.variant === 'unknown')
+    && (pqsbRounds.length > 0 || structuralPqsb);
 
   if (binohash) {
     if (isExactOp(ops[0], opcodes.OP_DEPTH) && isExactOp(ops[2], opcodes.OP_EQUALVERIFY)) {
@@ -867,13 +869,15 @@ export function postQuantumLockMarkers(hex: string | undefined): Record<number, 
         const commitCount = commitEnd - commitStart;
         if (commitCount >= BINOHASH_MIN_POOL / 2) {
           markers[commitStart] ??= pqsbLegacy
-            ? $localize`:@@pq.lock.pqsb-subset-scalars:Scalars of components 1 to ${binohash.checkmultisigIndices.length}:lastComponent: (${commitCount}:entryCount: entries)`
+            ? $localize`:@@pq.lock.pqsb-subset-scalars:Scalar commitments of components 1 to ${binohash.checkmultisigIndices.length}:lastComponent: (${commitCount}:entryCount: entries)`
             : multiPool
               ? $localize`:@@pq.lock.commitment-table-numbered:Commitment table ${idx + 1}:poolNumber: (${commitCount}:entryCount: entries)`
               : $localize`:@@pq.lock.commitment-table:Commitment table (${commitCount}:entryCount: entries)`;
         }
         markers[tableStart] ??= pqsbLegacy
-          ? $localize`:@@pq.lock.pqsb-list:List (${pool.dummyCount}:entryCount: entries)`
+          ? multiPool
+            ? $localize`:@@pq.lock.pqsb-table-numbered:Table ${idx + 1}:tableNumber: (${pool.dummyCount}:entryCount: entries)`
+            : $localize`:@@pq.lock.pqsb-list:List (${pool.dummyCount}:entryCount: entries)`
           : multiPool
             ? $localize`:@@pq.lock.nonce-pool-numbered:Nonce pool ${idx + 1}:poolNumber: (${pool.dummyCount}:entryCount: entries)`
             : $localize`:@@pq.lock.shared-table-entries:Shared table (${pool.dummyCount}:entryCount: entries)`;
@@ -925,7 +929,7 @@ export function postQuantumLockMarkers(hex: string | undefined): Record<number, 
         pinningCommitments++;
       }
       if (pinningCommitments >= 10) {
-        markers[openingRound.opIndex + 15] ??= $localize`:@@pq.lock.pqsb-component-0-scalars:Component 0 scalars (${pinningCommitments}:entryCount: entries)`;
+        markers[openingRound.opIndex + 15] ??= $localize`:@@pq.lock.pqsb-component-0-scalars:Component 0 scalar commitments (${pinningCommitments}:entryCount: entries)`;
       }
     }
     const closingRounds = findPqsbClosingRounds(ops);
