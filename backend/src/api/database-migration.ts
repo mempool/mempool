@@ -4,10 +4,11 @@ import logger from '../logger';
 import { Common } from './common';
 import blocksRepository from '../repositories/BlocksRepository';
 import cpfpRepository from '../repositories/CpfpRepository';
+import { INDEXING_PRESETS } from '../repositories/FlagValueRepository';
 import { RowDataPacket } from 'mysql2';
 
 class DatabaseMigration {
-  private static currentVersion = 114;
+  private static currentVersion = 116;
   private queryTimeout = 3600_000;
   private statisticsAddedIndexed = false;
   private uniqueLogs: string[] = [];
@@ -1276,6 +1277,26 @@ class DatabaseMigration {
         }
       }
       await this.updateToSchemaVersion(114);
+    }
+
+    if (databaseSchemaVersion < 115) {
+      await this.$executeQuery('ALTER TABLE `blocks` ADD INDEX `reward_stats` (`stale`, `height`, `reward`, `fees`, `tx_count`), DROP INDEX `stale`');
+      await this.updateToSchemaVersion(115);
+    }
+
+    // version flag_values rows and reindex Goggles flags from the first known post-quantum transaction
+    // (mainnet 938265: Binohash PoC, testnet4 161350: PQB)
+    if (databaseSchemaVersion < 116) {
+      await this.$executeQuery('ALTER TABLE `flag_values` ADD version INT NOT NULL DEFAULT 1');
+      const firstPostQuantumHeight = { mainnet: 938265, testnet4: 161350 }[config.MEMPOOL.NETWORK];
+      if (firstPostQuantumHeight) {
+        await this.$executeQuery(`UPDATE blocks_summaries SET version = 0 WHERE height >= ${firstPostQuantumHeight};`);
+        for (const preset of INDEXING_PRESETS) {
+          const startHeight = Math.floor(firstPostQuantumHeight / preset.bucketSize) * preset.bucketSize;
+          await this.$executeQuery(`UPDATE flag_values SET version = 0 WHERE bucket_size = '${preset.bucketSize}' AND start_height >= ${startHeight};`);
+        }
+      }
+      await this.updateToSchemaVersion(116);
     }
   }
 

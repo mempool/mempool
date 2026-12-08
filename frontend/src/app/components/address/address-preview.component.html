@@ -1,6 +1,10 @@
 <div class="box preview-box" *ngIf="address && !error">
   <app-preview-title>
-    <span i18n="shared.address">Address</span>
+    @if (address.is_scripthash) {
+      <span i18n="address.script-hash">Script hash</span>
+    } @else {
+      <span i18n="shared.address">Address</span>
+    }
   </app-preview-title>
   <div class="row">
     <div class="col-md table-col">
@@ -43,7 +47,7 @@
       </table>
     </div>
     <div class="w-100 d-block d-md-none"></div>
-    <div class="col-md qrcode-col">
+    <div *ngIf="!address.is_scripthash" class="col-md qrcode-col">
       <div class="qr-wrapper">
         <app-qrcode [data]="address.address" [size]="448"></app-qrcode>
       </div>

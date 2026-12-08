@@ -39,6 +39,7 @@ const periodSeconds = {
 export class AddressGraphComponent implements OnChanges, OnDestroy {
   @Input() address: string;
   @Input() isPubkey: boolean = false;
+  @Input() isScriptHash: boolean = false;
   @Input() stats: ChainStats;
   @Input() addressSummary$: Observable<AddressTxSummary[]> | null;
   @Input() period: '1d' | '3d' | '1w' | '1m' | '6m' | '1y' | 'all' = 'all';
@@ -95,13 +96,15 @@ export class AddressGraphComponent implements OnChanges, OnDestroy {
     if (changes.defaultFiat) {
       this.selected['Fiat'] = !!this.defaultFiat;
     }
-    if (changes.address || changes.isPubkey || changes.addressSummary$ || changes.stats) {
+    if (changes.address || changes.isPubkey || changes.isScriptHash || changes.addressSummary$ || changes.stats) {
       if (this.subscription) {
         this.subscription.unsubscribe();
       }
       this.subscription = combineLatest([
         this.redraw$,
-        (this.addressSummary$ || (this.isPubkey
+        (this.addressSummary$ || (this.isScriptHash
+          ? this.electrsApiService.getScriptHashSummaryByHash$(this.address)
+          : this.isPubkey
           ? this.electrsApiService.getScriptHashSummary$((this.address.length === 66 ? '21' : '41') + this.address + 'ac')
           : this.electrsApiService.getAddressSummary$(this.address)).pipe(
           catchError(e => {

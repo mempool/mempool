@@ -16,9 +16,10 @@ import { OrdApiService } from '@app/services/ord-api.service';
 import { Inscription } from '@app/shared/ord/inscription.utils';
 import { Etching, Runestone } from '@app/shared/ord/rune.utils';
 import { ADDRESS_SIMILARITY_THRESHOLD, AddressMatch, AddressSimilarity, AddressType, AddressTypeInfo, checkedCompareAddressStrings, detectAddressType } from '@app/shared/address-utils';
-import { processInputSignatures, Sighash, SigInfo, SighashLabels, parseTaproot } from '@app/shared/transaction.utils';
+import { getSigLabel, processInputSignatures, Sighash, SigInfo, SighashLabels, parseTaproot } from '@app/shared/transaction.utils';
 import { ActivatedRoute } from '@angular/router';
 import { SighashFlag } from '@app/shared/transaction.utils';
+import { extractInputWitnessScriptHex, extractLastPushHex, postQuantumLockMarkers, postQuantumScheme, postQuantumUnlockMarkers, pqsbWitnessUnlockMarkers, scriptHash } from '@app/shared/script.utils';
 
 @Component({
   selector: 'app-transactions-list',
@@ -79,6 +80,7 @@ export class TransactionsListComponent implements OnInit, OnChanges, OnDestroy {
   selectedSig: { txIndex: number, vindex: number, sig: SigInfo } | null = null;
   sigHighlights: { vin: boolean[], vout: boolean[] } = { vin: [], vout: [] };
   sighashLabels = SighashLabels;
+  getSigLabel = getSigLabel;
 
   signaturesPreference: SignaturesMode = null;
   signaturesOverride: SignaturesMode = null;
@@ -262,6 +264,33 @@ export class TransactionsListComponent implements OnInit, OnChanges, OnDestroy {
           tx['addressValue'] = getAddressActivity(tx, this.addresses).value;
         }
 
+        for (const vout of [...tx.vout, ...tx.vin.map(vin => vin.prevout).filter(prevout => prevout)]) {
+          if (vout.scriptpubkey_type !== 'op_return') {
+            vout.postQuantumScheme ??= postQuantumScheme(vout.scriptpubkey);
+            vout.postQuantumScriptHash ??= vout.postQuantumScheme && scriptHash(vout.scriptpubkey);
+            if (vout.postQuantumScheme && vout.postQuantumMarkers === undefined) {
+              vout.postQuantumMarkers = postQuantumLockMarkers(vout.scriptpubkey);
+            }
+          }
+        }
+        for (const vin of tx.vin) {
+          if (vin.prevout?.postQuantumScheme && vin.postQuantumUnlockMarkers === undefined) {
+            vin.postQuantumUnlockMarkers = postQuantumUnlockMarkers(vin.prevout.postQuantumScheme, vin.scriptsig_asm);
+          }
+          if (vin.inner_witnessscript_asm && vin.postQuantumWitnessMarkers === undefined) {
+            const witnessScriptHex = extractInputWitnessScriptHex(vin);
+            vin.postQuantumWitnessMarkers = postQuantumLockMarkers(witnessScriptHex);
+            if (vin.postQuantumWitnessUnlockMarkers === undefined) {
+              vin.postQuantumWitnessUnlockMarkers = postQuantumScheme(witnessScriptHex) === 'pqsb'
+                ? pqsbWitnessUnlockMarkers(vin.witness)
+                : null;
+            }
+          }
+          if (vin.inner_redeemscript_asm && vin.postQuantumRedeemMarkers === undefined) {
+            vin.postQuantumRedeemMarkers = postQuantumLockMarkers(extractLastPushHex(vin.scriptsig));
+          }
+        }
+
         if (!this.blockTime && tx.status.block_time && this.currency) {
           this.priceService.getBlockPrice$(tx.status.block_time, confirmedTxs < 3, this.currency).pipe(
             tap((price) => tx['price'] = price),
@@ -279,8 +308,9 @@ export class TransactionsListComponent implements OnInit, OnChanges, OnDestroy {
 
           // process signature data
           if (tx.vin.length && !tx.vin[0].is_coinbase) {
-            tx['_sigs'] = tx.vin.map(vin => processInputSignatures(vin));
-            tx['_sigmap'] = tx['_sigs'].reduce((map, sigs, vindex) => {
+            const allSigs = tx.vin.map(vin => processInputSignatures(vin));
+            tx['_sigs'] = allSigs.map(sigs => sigs.filter(sig => !sig.pqPuzzle));
+            tx['_sigmap'] = allSigs.reduce((map, sigs, vindex) => {
               sigs.forEach(sig => {
                 map[sig.signature] = { sig, vindex };
               });
