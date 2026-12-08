@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, Inject, LOCALE_ID, Input, OnChanges, SimpleChanges, ChangeDetectorRef, EventEmitter, Output } from '@angular/core';
-import { EChartsOption, PieSeriesOption } from '@app/graphs/echarts';
+import { EChartsOption, PieSeriesOption, echarts } from '@app/graphs/echarts';
 import { BehaviorSubject, combineLatest, Observable, Subscription } from 'rxjs';
 import { StateService } from '@app/services/state.service';
 import { download } from '@app/shared/graphs.utils';
@@ -164,7 +164,7 @@ export class TreasuriesPieComponent implements OnChanges {
           },
           borderColor: '#000',
           formatter: () => {
-            return `<b style="color: white">${entry.label} (${entry.share.toFixed(2)}%)</b><br>
+            return `<b style="color: white">${echarts.format.encodeHTML(entry.label)} (${entry.share.toFixed(2)}%)</b><br>
             ${formatNumber(entry.balance / 100_000_000, this.locale, '1.3-3')} BTC<br>`;
           }
         },
