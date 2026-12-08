@@ -650,6 +650,7 @@ class BlocksRepository {
             name: row.poolName,
             slug: row.poolSlug,
             minerNames: this.getPoolMinerNames(row.poolName, row.coinbaseRaw),
+            sv2: isSv2Coinbase(row.coinbaseRaw),
           },
           firstSeen: this.parseFirstSeen(row.firstSeen),
         },
