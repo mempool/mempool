@@ -1,3 +1,4 @@
+import { isAxiosError } from 'axios';
 import config from '../config';
 import bitcoinApi, { bitcoinCoreApi } from './bitcoin/bitcoin-api-factory';
 import logger from '../logger';
@@ -40,7 +41,7 @@ import CpfpRepository from '../repositories/CpfpRepository';
 import { parseDATUMTemplateCreator, parseDMNDTemplateCreator } from '../utils/bitcoin-script';
 import database from '../database';
 import { getBlockFirstSeenFromLogs, getOldestLogTimestampFromLogs, scanLogsForBlocksFirstSeen } from '../utils/file-read';
-import FlagValueRepository, { DataPerFlag, INDEXING_PRESETS } from '../repositories/FlagValueRepository';
+import FlagValueRepository, { DataPerFlag, INDEXING_PRESETS, TARGET_FLAG_VALUES_VERSION } from '../repositories/FlagValueRepository';
 
 class Blocks {
   private blocks: BlockExtended[] = [];
@@ -703,6 +704,7 @@ class Blocks {
   public async $generateFlagValuesDatabase(): Promise<void> {
     const MAX_BLOCKS_PERQUERY = 144;
     const INDEX_ACCELERATIONS = config.MEMPOOL.NETWORK === 'mainnet' && config.MEMPOOL_SERVICES.ACCELERATIONS;
+    const canReclassify = Common.gogglesIndexingEnabled() && config.MEMPOOL.BACKEND === 'esplora';
     if (this.indexingFlagValues) {
       return;
     }
@@ -720,6 +722,7 @@ class Blocks {
     }
 
     let newlyIndexedBuckets = 0;
+    let outdatedUpdatedBuckets = 0;
     let accFlagsUpdatedBuckets = 0;
 
     while (this.flagValuesDeleteQueue.length > 0) { // Deletion of in-queue heights due to reorg
@@ -756,10 +759,11 @@ class Blocks {
         totalAccFlagsPerBucket = await FlagValueRepository.$getIndexedAccCountsPerStartHeight(preset.bucketSize);
         nAccelerationsPerBucket = await AccelerationRepository.$getAccelerationCountsPerBucket(preset.bucketSize, lastBucket - 1, firstBucket + preset.bucketSize - 1);
       }
-      const isBucketIndexed = {};
-      // We map the buckets that are already indexed to skip them
-      for (const startHeight of indexedBuckets) {
-        isBucketIndexed[startHeight] = true;
+      let upToDateBucketsCount = 0;
+      for (const version of indexedBuckets.values()) {
+        if (!canReclassify || version >= TARGET_FLAG_VALUES_VERSION) {
+          upToDateBucketsCount++;
+        }
       }
 
       logger.debug(`Processing and indexing flag values from #${firstBucket} to #${lastBucket} ${preset.name}`, logger.tags.goggles);
@@ -769,7 +773,7 @@ class Blocks {
       let blocksComputedInTotal = 0;
       let blocksUpdatedInTotal = 0;
       let blocksComputedThisRun = 0;
-      const blocksToCompute = firstBucket + preset.bucketSize - lastBucket - (indexedBuckets.length * preset.bucketSize);
+      const blocksToCompute = Math.max(0, firstBucket + preset.bucketSize - lastBucket - (upToDateBucketsCount * preset.bucketSize));
       for (let bucketStart = firstBucket; bucketStart >= lastBucket; bucketStart -= preset.bucketSize) {
         const bucketFirstHeight = bucketStart + preset.bucketSize - 1;
         const bucketLastHeight = bucketStart - 1;
@@ -777,14 +781,19 @@ class Blocks {
         const accFlagCountInBucket = totalAccFlagsPerBucket?.[bucketStart] ?? 0; // tx_count from flag_values database in bucket
         const nAccelerations = nAccelerationsPerBucket[bucketStart] ?? 0;
         const shortOnAccFlags = totalAccFlagsPerBucket !== undefined && accFlagCountInBucket < nAccelerations;
+        const indexedVersion = indexedBuckets.get(bucketStart);
+        const isBucketIndexed = indexedVersion !== undefined;
+        const isOutdatedVersion = canReclassify && isBucketIndexed && indexedVersion < TARGET_FLAG_VALUES_VERSION;
         let isBucketIndexedAndShortInAcc = false;
 
-        if (isBucketIndexed[bucketStart]) {
-          if (shortOnAccFlags) {
+        if (isBucketIndexed) {
+          if (isOutdatedVersion) {
+            logger.debug(`Re-indexing outdated ${preset.name} bucket #${bucketStart} (version ${indexedVersion} < ${TARGET_FLAG_VALUES_VERSION})`, logger.tags.goggles);
+          } else if (shortOnAccFlags) {
             isBucketIndexedAndShortInAcc = true;
             logger.debug(`Adding acceleration flags to already indexed ${preset.name} bucket #${bucketStart}: ${accFlagCountInBucket}/${nAccelerations} accelerations flagged`, logger.tags.goggles);
           } else {
-            continue; // already indexed and doesn't need update of acc flags
+            continue; // already indexed at current version and doesn't need update of acc flags
           }
         }
         try {
@@ -859,11 +868,15 @@ class Blocks {
           }
 
           const avgTimestamp = sumTimestamps / nBlocks;
-          if (isBucketIndexedAndShortInAcc) {
-            await FlagValueRepository.$updateFlagValues(preset.bucketSize, bucketStart, dataPerFlag, avgTimestamp);
-            accFlagsUpdatedBuckets++;
+          if (isBucketIndexed) {
+            await FlagValueRepository.$updateFlagValues(preset.bucketSize, bucketStart, dataPerFlag, avgTimestamp, TARGET_FLAG_VALUES_VERSION);
+            if (isOutdatedVersion) {
+              outdatedUpdatedBuckets++;
+            } else {
+              accFlagsUpdatedBuckets++;
+            }
           } else {
-            await FlagValueRepository.$saveBatchFlagValues(preset.bucketSize, bucketStart, dataPerFlag, avgTimestamp);
+            await FlagValueRepository.$saveBatchFlagValues(preset.bucketSize, bucketStart, dataPerFlag, avgTimestamp, TARGET_FLAG_VALUES_VERSION);
             newlyIndexedBuckets++;
           }
           nBlocks = 0;
@@ -873,8 +886,8 @@ class Blocks {
       }
       logger.debug(`Successfully indexed #${blocksComputedInTotal} blocks and re-read #${blocksUpdatedInTotal} blocks for acceleration flags ${preset.name} in ${((Date.now() / 1000) - startedAt).toFixed(2)} seconds`, logger.tags.goggles);
     }
-    const summary = `Flag values indexing completed: indexed ${newlyIndexedBuckets} buckets, added acceleration flags to ${accFlagsUpdatedBuckets} buckets`;
-    if (newlyIndexedBuckets > 0 || accFlagsUpdatedBuckets > 0) {
+    const summary = `Flag values indexing completed: indexed ${newlyIndexedBuckets} buckets, re-indexed ${outdatedUpdatedBuckets} outdated buckets, added acceleration flags to ${accFlagsUpdatedBuckets} buckets`;
+    if (newlyIndexedBuckets > 0 || outdatedUpdatedBuckets > 0 || accFlagsUpdatedBuckets > 0) {
       logger.notice(summary, logger.tags.goggles);
     } else {
       logger.debug(summary, logger.tags.goggles);
@@ -1001,6 +1014,7 @@ class Blocks {
 
     // classification requires an esplora backend
     if (!Common.gogglesIndexingEnabled() || config.MEMPOOL.BACKEND !== 'esplora') {
+      this.classifyingBlocks = false;
       return;
     }
 
@@ -1014,6 +1028,7 @@ class Blocks {
 
     // nothing to do
     if (!unclassifiedBlocksList?.length && !unclassifiedTemplatesList?.length) {
+      this.classifyingBlocks = false;
       return;
     }
 
@@ -1124,6 +1139,10 @@ class Blocks {
     }
 
     this.classifyingBlocks = false;
+    if (unclassifiedBlocksList.length) {
+      // rebuild any outdated flag_values buckets whose summaries are now reclassified
+      void this.$generateFlagValuesDatabase();
+    }
   }
 
   /** @asyncSafe */
@@ -1153,7 +1172,19 @@ class Blocks {
     logger.debug(`Updating blocks missing bip54 tag from #${blocksMissingCoinbaseBip54[0].height} to #${blocksMissingCoinbaseBip54[blocksMissingCoinbaseBip54.length - 1].height}`, logger.tags.mining);
     for (const block of blocksMissingCoinbaseBip54) {
       try {
-        const coinbaseTx = await bitcoinApi.$getCoinbaseTx(block.id);
+        let coinbaseTx: IEsploraApi.Transaction;
+        if (block.stale) {
+          coinbaseTx = await bitcoinCoreApi.$getCoinbaseTx(block.id);
+        } else {
+          try {
+            coinbaseTx = await bitcoinApi.$getCoinbaseTx(block.id);
+          } catch (e) {
+            if (!isAxiosError(e) || e.response?.status !== 404) {
+              throw e;
+            }
+            coinbaseTx = await bitcoinCoreApi.$getCoinbaseTx(block.id);
+          }
+        }
 
         const coinbaseBip54 = Common.isBip54Coinbase(block, coinbaseTx);
         if (coinbaseBip54 === null) {

@@ -434,6 +434,8 @@ class ChannelsApi {
       // Closed channels only
       if (status === 'closed') {
         statusQuery = '= 2';
+      } else if (status === 'active') {
+        statusQuery = '= 1';
       }
       const query = `
         SELECT COUNT(*) AS count

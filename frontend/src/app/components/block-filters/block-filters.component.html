@@ -8,7 +8,7 @@
     </button>
     <div class="active-tags" [class.menu-open]="menuOpen">
       <ng-container *ngFor="let filter of activeFilters;">
-        <button class="btn filter-tag selected" (click)="toggleFilter(filter)">{{ filters[filter].label }}</button>
+        <button class="btn filter-tag selected" (click)="toggleFilter(filter)"><fa-icon *ngIf="filters[filter].faIcon" [icon]="['fas', filters[filter].faIcon]" [fixedWidth]="true"></fa-icon>{{ filters[filter].label }}</button>
       </ng-container>
     </div>
   </div>
@@ -39,7 +39,7 @@
       <h5>{{ group.label }}</h5>
       <div class="filter-group">
         <ng-container *ngFor="let filter of group.filters;">
-          <button *ngIf="!disabledFilters[filter.key]" class="btn filter-tag" [class.selected]="filterFlags[filter.key]" (click)="toggleFilter(filter.key)">{{ filter.label }}</button>
+          <button *ngIf="!disabledFilters[filter.key]" class="btn filter-tag" [class.selected]="filterFlags[filter.key]" (click)="toggleFilter(filter.key)"><fa-icon *ngIf="filter.faIcon" [icon]="['fas', filter.faIcon]" [fixedWidth]="true"></fa-icon>{{ filter.label }}</button>
         </ng-container>
       </div>
     </ng-container>
@@ -47,7 +47,7 @@
   <div class="filter-menu" *ngIf="menuOpen && cssWidth <= 280">
     <ng-container *ngFor="let group of filterGroups;">
       <ng-container *ngFor="let filter of group.filters;">
-        <button *ngIf="filter.important" class="btn filter-tag" [class.selected]="filterFlags[filter.key]" (click)="toggleFilter(filter.key)">{{ filter.label }}</button>
+        <button *ngIf="filter.important" class="btn filter-tag" [class.selected]="filterFlags[filter.key]" (click)="toggleFilter(filter.key)"><fa-icon *ngIf="filter.faIcon" [icon]="['fas', filter.faIcon]" [fixedWidth]="true"></fa-icon>{{ filter.label }}</button>
       </ng-container>
     </ng-container>
   </div>
