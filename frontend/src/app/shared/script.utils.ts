@@ -891,13 +891,13 @@ export function postQuantumLockMarkers(hex: string | undefined): Record<number, 
         leadingCommitments++;
       }
       if (leadingCommitments >= PQSB_MIN_PUSH20) {
-        markers[0] ??= $localize`:@@pq.lock.commitment-table:Commitment table (${leadingCommitments}:entryCount: entries)`;
+        markers[0] ??= $localize`:@@pq.lock.pqsb-commitments:Commitments (${leadingCommitments}:entryCount: entries)`;
       }
     }
     pqsbRounds.forEach((round, idx) => {
       markers[round.opIndex] ??= binohash
         ? $localize`:@@pq.lock.pqsb-round-hybrid:PQSB round ${idx + 1}:roundNumber: (size ${round.size}:size:)`
-        : $localize`:@@pq.lock.pqsb-round:Round ${idx + 1}:roundNumber: (size ${round.size}:size:)`;
+        : $localize`:@@pq.lock.pqsb-position:Position ${idx + 1}:positionNumber: (T of ${round.size}:size: bytes)`;
     });
     const openingRound = findPqsbLegacyOpeningRound(ops);
     if (openingRound) {
@@ -919,7 +919,7 @@ export function postQuantumLockMarkers(hex: string | undefined): Record<number, 
       && ops[ops.length - 2]?.data?.length === 33
       && isExactOp(ops[ops.length - 1], opcodes.OP_CHECKSIG)
     ) {
-      markers[ops.length - 2] ??= $localize`:@@pq.lock.final-signature-check:Final signature check`;
+      markers[ops.length - 2] ??= $localize`:@@pq.lock.pqsb-ordinary-key:Ordinary key check`;
     }
   }
 
@@ -1152,11 +1152,11 @@ export function pqsbUnlockMarkers(scriptsigAsm: string | undefined): Record<numb
   return markers;
 }
 
-function isPqsbSecretItem(item: string): boolean {
+function isPqsbTagItem(item: string): boolean {
   return (item.length === 40 || item.length === 64) && !isShortNonceDERSig(item);
 }
 
-/** labels for PQSB-SegWit witnesses that push the revealed secrets and selection indices as separate runs instead of with each round */
+/** labels for SegWit PQSB witnesses that push the tags and indices as separate runs instead of with each position */
 function pqsbGroupedWitnessUnlockMarkers(witness: string[]): Record<number, string> | null {
   const scriptIdx = witness.length - 1;
   const markers: Record<number, string> = {};
@@ -1174,13 +1174,13 @@ function pqsbGroupedWitnessUnlockMarkers(witness: string[]): Record<number, stri
     ) {
       rounds.push(i);
       i += 4;
-    } else if (isPqsbSecretItem(witness[i])) {
-      while (i < scriptIdx && isPqsbSecretItem(witness[i])) {
+    } else if (isPqsbTagItem(witness[i])) {
+      while (i < scriptIdx && isPqsbTagItem(witness[i])) {
         i++;
       }
       markers[start] = i - start === 1
-        ? $localize`:@@pqsb.unlock.revealed-secret:Revealed secret`
-        : $localize`:@@pqsb.unlock.revealed-secrets:Revealed secrets (${i - start}:entryCount: entries)`;
+        ? $localize`:@@pqsb.unlock.tag:Tag`
+        : $localize`:@@pqsb.unlock.tags:Tags (${i - start}:entryCount: entries)`;
     } else if (witness[i].length <= 4) {
       while (i < scriptIdx && witness[i].length <= 4) {
         i++;
@@ -1193,28 +1193,28 @@ function pqsbGroupedWitnessUnlockMarkers(witness: string[]): Record<number, stri
   if (!rounds.length) {
     return null;
   }
-  markers[0] = $localize`:@@pqb.unlock.owner-signature:Owner's ECDSA signature`;
+  markers[0] = $localize`:@@pqsb.unlock.ordinary-signature:Ordinary signature`;
   rounds.forEach((sigsStart, idx) => {
-    // the round nearest the top of the stack runs first
-    markers[sigsStart] = $localize`:@@pqsb.unlock.round-separator-sigs-keys:Round ${rounds.length - idx}:roundNumber: separator-swap signatures & keys`;
+    // the position nearest the top of the stack is checked first
+    markers[sigsStart] = $localize`:@@pqsb.unlock.position-group:Position ${rounds.length - idx}:positionNumber: signature T, key A, opening, key B`;
   });
-  // one index straight after each round's signatures and keys belongs to that round, as in the per-round layout
+  // one index straight after each position's group belongs to that position, as in the per-position layout
   const indicesFollowRounds = indexRuns.length === rounds.length
     && indexRuns.every((run, idx) => run.count === 1 && run.start === rounds[idx] + 4);
   indexRuns.forEach((run, idx) => {
     if (indicesFollowRounds) {
-      markers[run.start] = $localize`:@@pqsb.unlock.round-index:Round ${rounds.length - idx}:roundNumber: selection index`;
+      markers[run.start] = $localize`:@@pqsb.unlock.position-index:Position ${rounds.length - idx}:positionNumber: index`;
     } else if (run.count === 1) {
-      markers[run.start] = $localize`:@@pqsb.unlock.selection-index:Selection index`;
+      markers[run.start] = $localize`:@@pqsb.unlock.index:Index`;
     } else {
-      markers[run.start] = $localize`:@@pqsb.unlock.selection-indices:Selection indices (${run.count}:entryCount: entries)`;
+      markers[run.start] = $localize`:@@pqsb.unlock.indices:Indices (${run.count}:entryCount: entries)`;
     }
   });
   markers[scriptIdx] = $localize`:@@pqsb.unlock.witness-script:PQSB witness script`;
   return markers;
 }
 
-/** labels for the witness stack items of a P2WSH PQSB-SegWit spend, keyed by witness index */
+/** labels for the witness stack items of a SegWit PQSB (P2WSH) spend, keyed by witness index */
 export function pqsbWitnessUnlockMarkers(witness: string[] | undefined): Record<number, string> | null {
   if (!witness || witness.length < 7) {
     return null;
@@ -1250,16 +1250,16 @@ export function pqsbWitnessUnlockMarkers(witness: string[] | undefined): Record<
   }
 
   const markers: Record<number, string> = {
-    0: $localize`:@@pqb.unlock.owner-signature:Owner's ECDSA signature`,
+    0: $localize`:@@pqsb.unlock.ordinary-signature:Ordinary signature`,
   };
   const totalRounds = rounds.length;
   rounds.forEach((round, idx) => {
     const roundNumber = totalRounds - idx;
     if (round.secretIdx !== undefined) {
-      markers[round.secretIdx] = $localize`:@@pqsb.unlock.round-secret:Round ${roundNumber}:roundNumber: revealed secret`;
+      markers[round.secretIdx] = $localize`:@@pqsb.unlock.position-tag:Position ${roundNumber}:positionNumber: tag`;
     }
-    markers[round.sigsStart] = $localize`:@@pqsb.unlock.round-separator-sigs-keys:Round ${roundNumber}:roundNumber: separator-swap signatures & keys`;
-    markers[round.indexIdx] = $localize`:@@pqsb.unlock.round-index:Round ${roundNumber}:roundNumber: selection index`;
+    markers[round.sigsStart] = $localize`:@@pqsb.unlock.position-group:Position ${roundNumber}:positionNumber: signature T, key A, opening, key B`;
+    markers[round.indexIdx] = $localize`:@@pqsb.unlock.position-index:Position ${roundNumber}:positionNumber: index`;
   });
   markers[scriptIdx] = $localize`:@@pqsb.unlock.witness-script:PQSB witness script`;
   return markers;
