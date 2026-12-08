@@ -1,5 +1,5 @@
 import bitcoinApi from '../api/bitcoin/bitcoin-api-factory';
-import { BlockExtended, BlockExtension, BlockPrice, EffectiveFeeStats, StaleTipBlock } from '../mempool.interfaces';
+import { BlockExtended, BlockExtension, BlockPrice, EffectiveFeeStats, MempoolTransactionExtended, StaleTipBlock } from '../mempool.interfaces';
 import DB from '../database';
 import logger from '../logger';
 import { Common } from '../api/common';
@@ -13,6 +13,16 @@ import bitcoinClient from '../api/bitcoin/bitcoin-client';
 import config from '../config';
 import chainTips from '../api/chain-tips';
 import blocks from '../api/blocks';
+import AccelerationRepository from './AccelerationRepository';
+import {
+  computeMinFeeRate,
+  MIN_FEE_RATE_BATCH_SIZE,
+  MinFeeRateDay,
+  MinFeeRateTx,
+  MIN_FEE_RATE_START_TIMESTAMP,
+  MIN_FEE_RATE_VERSION,
+} from '../api/mining/min-fee-rate';
+import { makeBlockTemplate } from '../api/mini-miner';
 import transactionUtils from '../api/transaction-utils';
 import { parseDATUMTemplateCreator, parseDMNDTemplateCreator } from '../utils/bitcoin-script';
 import poolsUpdater from '../tasks/pools-updater';
@@ -1493,6 +1503,357 @@ class BlocksRepository {
       logger.err(`Couldn't update coinbaseBip54 field for block ${hash}. Reason: ` + (e instanceof Error ? e.message : e));
       throw e;
     }
+  }
+  /**
+   * First canonical block at or after the metric's start date. Not memoized: an instance
+   * still filling `blocks` backwards would otherwise cache a partial answer for good.
+   * @asyncSafe
+   */
+  private async $getMinFeeRateStartHeight(): Promise<number> {
+    try {
+      const [rows]: any[] = await DB.query(
+        `SELECT MIN(height) AS height FROM blocks WHERE blockTimestamp >= FROM_UNIXTIME(?) AND stale = 0`,
+        [MIN_FEE_RATE_START_TIMESTAMP]
+      );
+      return rows[0]?.height ?? Number.MAX_SAFE_INTEGER;
+    } catch (e) {
+      logger.err(`Cannot resolve min_fee_rate start height. Reason: ` + (e instanceof Error ? e.message : e));
+      throw e;
+    }
+  }
+
+  // Lowest height claimed in the current sweep. Passes resume below it, so blocks that
+  // keep failing are retried on the next sweep instead of reselected straight away.
+  private minFeeRateSweepCursor: number | null = null;
+
+  /**
+   * Blocks whose persisted metric is older than the current algorithm.
+   * @asyncSafe
+   */
+  private async $getBlocksNeedingMinFeeRate(limit: number, belowHeight: number | null): Promise<{ height: number, hash: string }[]> {
+    try {
+      const startHeight = await this.$getMinFeeRateStartHeight();
+      const [rows]: any[] = await DB.query(`
+        SELECT height, hash
+        FROM blocks
+        WHERE min_fee_rate_version < ${MIN_FEE_RATE_VERSION}
+          AND height >= ?
+          AND height < ?
+          AND blockTimestamp >= FROM_UNIXTIME(?)
+          AND stale = 0
+        ORDER BY height DESC
+        LIMIT ?
+      `, [startHeight, belowHeight ?? Number.MAX_SAFE_INTEGER, MIN_FEE_RATE_START_TIMESTAMP, limit]);
+      return rows;
+    } catch (e) {
+      logger.err(`Cannot get blocks needing min_fee_rate. Reason: ` + (e instanceof Error ? e.message : e));
+      throw e;
+    }
+  }
+
+  /**
+   * Called when a block's acceleration set changes after the metric was computed.
+   * @asyncSafe
+   */
+  public async $invalidateMinFeeRateAtHeight(height: number): Promise<void> {
+    if (config.MEMPOOL.NETWORK !== 'mainnet') {
+      return;
+    }
+    try {
+      await DB.query(
+        `UPDATE blocks SET min_fee_rate_version = 0 WHERE height = ? AND stale = 0`,
+        [height]
+      );
+    } catch (e) {
+      logger.err(`Cannot invalidate min_fee_rate at height ${height}. Reason: ` + (e instanceof Error ? e.message : e));
+      throw e;
+    }
+  }
+
+  /**
+   * The reorg counterpart: accelerations are dropped in bulk from a fork point.
+   * @asyncSafe
+   */
+  public async $invalidateMinFeeRateFromHeight(height: number): Promise<void> {
+    if (config.MEMPOOL.NETWORK !== 'mainnet') {
+      return;
+    }
+    try {
+      await DB.query(
+        `UPDATE blocks SET min_fee_rate_version = 0 WHERE height >= ? AND stale = 0`,
+        [height]
+      );
+    } catch (e) {
+      logger.err(`Cannot invalidate min_fee_rate from height ${height}. Reason: ` + (e instanceof Error ? e.message : e));
+      throw e;
+    }
+  }
+
+  /** @asyncSafe */
+  private async $updateMinFeeRate(height: number, hash: string, rate: number | null, seenAccelerations: number): Promise<void> {
+    try {
+      // Compare-and-set on the acceleration count read before computing. An acceleration
+      // landing mid-computation invalidates the block; without this the stale result
+      // would overwrite that invalidation and never be recomputed.
+      await DB.query(
+        `UPDATE blocks SET
+          min_fee_rate = ?,
+          min_fee_rate_version = ?
+        WHERE height = ? AND hash = ?
+          AND (SELECT COUNT(*) FROM accelerations WHERE height = ?) = ?`,
+        [rate, MIN_FEE_RATE_VERSION, height, hash, height, seenAccelerations]
+      );
+    } catch (e) {
+      logger.err(`Cannot update min_fee_rate for block ${height} (${hash}). Reason: ` + (e instanceof Error ? e.message : e));
+      throw e;
+    }
+  }
+
+  /** `startDay` is a SQL expression, not a value: the interval variant needs NOW(). */
+  private minFeeRateDaysCte(startDay: string, extraDayColumns = ''): string {
+    return `
+      WITH scoped AS (
+        SELECT
+          CAST(height AS SIGNED) AS height,
+          min_fee_rate,
+          min_fee_rate_version,
+          FLOOR(UNIX_TIMESTAMP(blockTimestamp) / 86400) AS utcDay,
+          UNIX_TIMESTAMP(median_timestamp) AS mtp
+        FROM blocks
+        WHERE stale = 0
+          AND blockTimestamp >= FROM_UNIXTIME((${startDay} - 2) * 86400)
+      ),
+      gaps AS (
+        -- Missing heights run from gapAfter + 1 to nextHeight - 1.
+        SELECT height AS gapAfter, nextHeight
+        FROM (
+          SELECT height, LEAD(height) OVER (ORDER BY height) AS nextHeight
+          FROM scoped
+        ) sequence
+        WHERE nextHeight IS NULL OR nextHeight <> height + 1
+        UNION ALL
+        -- Nothing is known about the blocks below the oldest one in scope.
+        SELECT -1, MIN(height) FROM scoped
+      ),
+      -- Consensus stamps every block later than the median time past (MTP) of the one
+      -- before it, and MTP never decreases with height, so no block above the first one
+      -- whose MTP has passed the day can carry its date.
+      closing AS (
+        SELECT FLOOR(mtp / 86400) AS mtpDay, MIN(height) AS height
+        FROM scoped
+        GROUP BY mtpDay
+      ),
+      -- Consensus sets no such bound below, so this one is a margin: a block is assumed not
+      -- to be stamped a full day past its own MTP (the most seen since 2017 is about 4h).
+      opening AS (
+        SELECT FLOOR(mtp / 86400) + 1 AS mtpDay, MAX(height) AS height
+        FROM scoped
+        GROUP BY mtpDay
+      ),
+      dayStats AS (
+        SELECT
+          utcDay,
+          COUNT(*) AS blockCount,
+          MIN(height) AS firstHeight,
+          MAX(height) AS lastHeight,
+          SUM(min_fee_rate_version = ${MIN_FEE_RATE_VERSION}) AS computed${extraDayColumns}
+        FROM scoped
+        GROUP BY utcDay
+      ),
+      -- Only heights above openHeight and up to closeHeight can carry the day's date.
+      days AS (
+        SELECT
+          dayStats.*,
+          (SELECT MIN(closing.height) FROM closing WHERE closing.mtpDay > dayStats.utcDay) AS closeHeight,
+          LEAST(
+            COALESCE((SELECT MAX(opening.height) FROM opening WHERE opening.mtpDay < dayStats.utcDay), -1),
+            dayStats.firstHeight - 2
+          ) AS openHeight
+        FROM dayStats
+      )`;
+  }
+
+  /**
+   * A day is complete when every block in it is computed and no missing height could
+   * carry its date. Timestamps are not monotonic in height, so the heights observed on
+   * the day are not enough: a missing block above or below them may belong to it.
+   */
+  private static readonly MIN_FEE_RATE_DAY_IS_COMPLETE = `
+    computed = blockCount
+    AND days.closeHeight IS NOT NULL
+    AND NOT EXISTS (
+      SELECT 1 FROM gaps
+      WHERE gaps.gapAfter + 1 < days.closeHeight
+        AND (gaps.nextHeight IS NULL OR gaps.nextHeight - 1 > days.openHeight)
+    )`;
+
+  /**
+   * First UTC day that can still gain blocks: the one holding the tip's median time past.
+   * Consensus stamps every later block after it, so earlier days are settled; the wall
+   * clock gives no such guarantee, a block found after midnight can carry yesterday's date.
+   */
+  private static readonly MIN_FEE_RATE_SETTLED_DAY = `(
+    SELECT FLOOR(UNIX_TIMESTAMP(median_timestamp) / 86400)
+    FROM blocks
+    WHERE stale = 0
+    ORDER BY height DESC
+    LIMIT 1
+  )`;
+
+  /**
+   * Per UTC calendar day (issue #6639). An incomplete day is withheld: its minimum
+   * would be too high and indistinguishable from a real one. The gap test runs on the
+   * global height sequence, since block timestamps are not monotonic in height.
+   * @asyncSafe
+   */
+  public async $getMinFeeRatesByDay(interval: string | null): Promise<MinFeeRateDay[]> {
+    try {
+      // Snapped to a UTC day boundary: a raw DATE_SUB(NOW(), ...) would cut the oldest
+      // bucket mid-day. The scan starts two days earlier, where the gap test looks for
+      // blocks that could carry the first day's date.
+      const startDay = interval === null
+        ? `FLOOR(? / 86400)`
+        : `GREATEST(
+             FLOOR(? / 86400),
+             FLOOR(UNIX_TIMESTAMP(DATE_SUB(NOW(), INTERVAL ${interval})) / 86400)
+           )`;
+
+      const query = `${this.minFeeRateDaysCte(startDay)},
+        complete AS (
+          SELECT utcDay FROM days WHERE ${BlocksRepository.MIN_FEE_RATE_DAY_IS_COMPLETE}
+        ),
+        ranked AS (
+          SELECT
+            height,
+            min_fee_rate,
+            utcDay,
+            ROW_NUMBER() OVER (
+              PARTITION BY utcDay
+              ORDER BY min_fee_rate ASC, height ASC
+            ) AS dailyRank
+          FROM scoped
+          WHERE min_fee_rate_version = ${MIN_FEE_RATE_VERSION}
+            AND min_fee_rate IS NOT NULL
+        )
+        SELECT
+          CAST(ranked.min_fee_rate AS DOUBLE) AS minRate,
+          CAST(ranked.height AS SIGNED) AS minHeight,
+          CAST(ranked.utcDay * 86400 AS SIGNED) AS timestamp
+        FROM ranked
+        JOIN complete ON complete.utcDay = ranked.utcDay
+        WHERE ranked.dailyRank = 1
+          AND ranked.utcDay >= ${startDay}
+          AND ranked.utcDay < ${BlocksRepository.MIN_FEE_RATE_SETTLED_DAY}
+        ORDER BY ranked.utcDay`;
+
+      const [rows]: any = await DB.query(query, [
+        MIN_FEE_RATE_START_TIMESTAMP,
+        MIN_FEE_RATE_START_TIMESTAMP,
+      ]);
+      return rows;
+    } catch (e) {
+      logger.err(`Cannot generate min fee rates by day. Reason: ` + (e instanceof Error ? e.message : e));
+      throw e;
+    }
+  }
+
+  /**
+   * Counts exactly what $getMinFeeRatesByDay publishes, so it can never promise a
+   * period the series does not cover. `firstDay` is the oldest published day: later than
+   * MIN_FEE_RATE_START_TIMESTAMP when `blocks` is not indexed back that far.
+   * @asyncSafe
+   */
+  public async $getMinFeeRateCoverage(): Promise<{ count: number, firstDay: number | null }> {
+    try {
+      const [rows]: any[] = await DB.query(`${this.minFeeRateDaysCte(`FLOOR(? / 86400)`, `,
+          COUNT(min_fee_rate) AS rated`)}
+        SELECT COUNT(*) AS count, CAST(MIN(utcDay) * 86400 AS SIGNED) AS firstDay
+        FROM days
+        WHERE ${BlocksRepository.MIN_FEE_RATE_DAY_IS_COMPLETE}
+          AND rated > 0
+          AND utcDay >= FLOOR(? / 86400)
+          AND utcDay < ${BlocksRepository.MIN_FEE_RATE_SETTLED_DAY}
+      `, [MIN_FEE_RATE_START_TIMESTAMP, MIN_FEE_RATE_START_TIMESTAMP]);
+      return { count: rows[0]?.count || 0, firstDay: rows[0]?.firstDay ?? null };
+    } catch (e) {
+      logger.err(`Cannot count minimum fee rate days. Reason: ` + (e instanceof Error ? e.message : e));
+      throw e;
+    }
+  }
+
+  /**
+   * Accelerations are passed as [] on purpose: one raising its package's template rate
+   * would hide what this measures. Returns blocks claimed, not blocks computed.
+   * @asyncSafe
+   */
+  public async $backfillMinFeeRate(): Promise<number> {
+    let blocksClaimed = 0;
+    let blocksProcessed = 0;
+    let processedThisWindow = 0;
+    try {
+      let timer = Date.now() / 1000;
+      const startedAt = Date.now() / 1000;
+
+      const batch = await this.$getBlocksNeedingMinFeeRate(MIN_FEE_RATE_BATCH_SIZE, this.minFeeRateSweepCursor);
+      blocksClaimed = batch.length;
+      this.minFeeRateSweepCursor = batch.length >= MIN_FEE_RATE_BATCH_SIZE ? batch[batch.length - 1].height : null;
+      for (const row of batch) {
+        try {
+          // Both backends, so prevouts and sigop costs are present when sizing the template.
+          // A block whose inputs cannot be resolved throws and stays uncomputed, so its day
+          // is withheld instead of published from a subset of the block.
+          const transactions: MempoolTransactionExtended[] = (await bitcoinApi.$getTxsForBlock(row.hash, true))
+            .map(tx => transactionUtils.extendMempoolTransaction(tx));
+          if (!transactions.length) {
+            throw new Error(`missing transaction data`);
+          }
+
+          const accelerated = await AccelerationRepository.$getAcceleratedTxidsAtHeight(row.height);
+
+          const template = makeBlockTemplate(transactions, [], 1, Infinity, Infinity);
+          const templateMap = new Map(template.map(tx => [tx.txid, tx]));
+
+          // Every member of a CPFP package carries the package's effective fee rate, so
+          // excluding only the accelerated child would leave its ancestors eligible.
+          const acceleratedTxids = new Set(accelerated);
+          for (const txid of accelerated) {
+            for (const member of templateMap.get(txid)?.cluster ?? []) {
+              acceleratedTxids.add(member);
+            }
+          }
+
+          const orderedTxs: MinFeeRateTx[] = transactions.map(tx => ({
+            txid: tx.txid,
+            effectiveFeePerVsize: templateMap.get(tx.txid)?.effectiveFeePerVsize ?? 0,
+          }));
+
+          await this.$updateMinFeeRate(
+            row.height, row.hash, computeMinFeeRate(orderedTxs, acceleratedTxids), accelerated.length);
+
+          blocksProcessed++;
+          processedThisWindow++;
+        } catch (e) {
+          logger.err(`Cannot backfill min_fee_rate for block ${row.height} (${row.hash}), skipping. Reason: ` + (e instanceof Error ? e.message : e));
+        }
+
+        const elapsedSeconds = (Date.now() / 1000) - timer;
+        if (elapsedSeconds > 5) {
+          const runningFor = (Date.now() / 1000) - startedAt;
+          const blockPerSeconds = processedThisWindow / elapsedSeconds;
+          logger.debug(`Backfilling min_fee_rate | ~${blockPerSeconds.toFixed(2)} blocks/sec | height: ${row.height} | total: ${blocksProcessed} | elapsed: ${runningFor.toFixed(2)} seconds`);
+          timer = Date.now() / 1000;
+          processedThisWindow = 0;
+        }
+      }
+
+      if (blocksProcessed > 0) {
+        logger.notice(`Backfilling min_fee_rate completed: processed ${blocksProcessed} blocks`);
+      }
+    } catch (e) {
+      logger.err(`Backfilling min_fee_rate failed. Trying again later. Reason: ${(e instanceof Error ? e.message : e)}`);
+      throw e;
+    }
+    return blocksClaimed;
   }
 }
 
