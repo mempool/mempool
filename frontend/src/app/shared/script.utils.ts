@@ -885,7 +885,9 @@ export function postQuantumLockMarkers(hex: string | undefined): Record<number, 
   if (pqsbRounds.length || structuralPqsb) {
     if (!binohash) {
       let leadingCommitments = 0;
-      while (leadingCommitments < ops.length && ops[leadingCommitments]?.data?.length === COMMITMENT_SIZE) {
+      // most PQSB scripts commit to 20-byte hashes; some commit to 32-byte ones
+      const commitmentSize = ops[0]?.data?.length === 32 ? 32 : COMMITMENT_SIZE;
+      while (leadingCommitments < ops.length && ops[leadingCommitments]?.data?.length === commitmentSize) {
         leadingCommitments++;
       }
       if (leadingCommitments >= PQSB_MIN_PUSH20) {
@@ -1159,6 +1161,7 @@ function pqsbGroupedWitnessUnlockMarkers(witness: string[]): Record<number, stri
   const scriptIdx = witness.length - 1;
   const markers: Record<number, string> = {};
   const rounds: number[] = [];
+  const indexRuns: { start: number; count: number }[] = [];
   let i = 1;
   while (i < scriptIdx) {
     const start = i;
@@ -1175,12 +1178,14 @@ function pqsbGroupedWitnessUnlockMarkers(witness: string[]): Record<number, stri
       while (i < scriptIdx && isPqsbSecretItem(witness[i])) {
         i++;
       }
-      markers[start] = $localize`:@@pqsb.unlock.revealed-secrets:Revealed secrets (${i - start}:entryCount: entries)`;
+      markers[start] = i - start === 1
+        ? $localize`:@@pqsb.unlock.revealed-secret:Revealed secret`
+        : $localize`:@@pqsb.unlock.revealed-secrets:Revealed secrets (${i - start}:entryCount: entries)`;
     } else if (witness[i].length <= 4) {
       while (i < scriptIdx && witness[i].length <= 4) {
         i++;
       }
-      markers[start] = $localize`:@@pqsb.unlock.selection-indices:Selection indices (${i - start}:entryCount: entries)`;
+      indexRuns.push({ start, count: i - start });
     } else {
       return null;
     }
@@ -1192,6 +1197,18 @@ function pqsbGroupedWitnessUnlockMarkers(witness: string[]): Record<number, stri
   rounds.forEach((sigsStart, idx) => {
     // the round nearest the top of the stack runs first
     markers[sigsStart] = $localize`:@@pqsb.unlock.round-separator-sigs-keys:Round ${rounds.length - idx}:roundNumber: separator-swap signatures & keys`;
+  });
+  // one index straight after each round's signatures and keys belongs to that round, as in the per-round layout
+  const indicesFollowRounds = indexRuns.length === rounds.length
+    && indexRuns.every((run, idx) => run.count === 1 && run.start === rounds[idx] + 4);
+  indexRuns.forEach((run, idx) => {
+    if (indicesFollowRounds) {
+      markers[run.start] = $localize`:@@pqsb.unlock.round-index:Round ${rounds.length - idx}:roundNumber: selection index`;
+    } else if (run.count === 1) {
+      markers[run.start] = $localize`:@@pqsb.unlock.selection-index:Selection index`;
+    } else {
+      markers[run.start] = $localize`:@@pqsb.unlock.selection-indices:Selection indices (${run.count}:entryCount: entries)`;
+    }
   });
   markers[scriptIdx] = $localize`:@@pqsb.unlock.witness-script:PQSB witness script`;
   return markers;
