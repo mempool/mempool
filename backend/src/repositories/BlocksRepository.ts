@@ -635,7 +635,7 @@ class BlocksRepository {
         [...heights, ...hashes]
       );
 
-      return rows.map((row): StaleTipBlock => ({
+      return rows.map(row => ({
         id: row.id,
         height: row.height,
         timestamp: row.timestamp,
@@ -650,7 +650,6 @@ class BlocksRepository {
             name: row.poolName,
             slug: row.poolSlug,
             minerNames: this.getPoolMinerNames(row.poolName, row.coinbaseRaw),
-            sv2: isSv2Coinbase(row.coinbaseRaw),
           },
           firstSeen: this.parseFirstSeen(row.firstSeen),
         },
@@ -1297,7 +1296,6 @@ class BlocksRepository {
       name: dbBlk.poolName,
       slug: dbBlk.poolSlug,
       minerNames: null,
-      sv2: false,
     };
     extras.avgFee = dbBlk.avgFee;
     extras.avgFeeRate = dbBlk.avgFeeRate;
@@ -1369,7 +1367,7 @@ class BlocksRepository {
     }
 
     extras.pool.minerNames = this.getPoolMinerNames(extras.pool.name, extras.coinbaseRaw);
-    extras.pool.sv2 = isSv2Coinbase(extras.coinbaseRaw);
+    extras.sv2 = isSv2Coinbase(extras.coinbaseRaw);
 
     blk.extras = <BlockExtension>extras;
     return <BlockExtended>blk;

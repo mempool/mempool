@@ -291,7 +291,6 @@ export interface BlockExtension {
     name: string;
     slug: string;
     minerNames: string[] | null;
-    sv2: boolean;
   };
   avgFee: number;
   avgFeeRate: number;
@@ -302,6 +301,7 @@ export interface BlockExtension {
   coinbaseSignature: string | null;
   coinbaseSignatureAscii: string | null;
   coinbaseBip54: boolean | null;
+  sv2: boolean;
   virtualSize: number;
   avgTxSize: number;
   totalInputs: number;

@@ -359,7 +359,6 @@ class Blocks {
           name: pool.name,
           slug: pool.slug,
           minerNames: null,
-          sv2: isSv2Coinbase(extras.coinbaseRaw),
         };
 
         if (extras.pool.name === 'OCEAN') {
@@ -390,6 +389,7 @@ class Blocks {
       }
 
       extras.coinbaseBip54 = Common.isBip54Coinbase(block, transactions[0]);
+      extras.sv2 = isSv2Coinbase(extras.coinbaseRaw);
     }
 
     blk.extras = <BlockExtension>extras;

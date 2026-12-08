@@ -3941,8 +3941,7 @@ export const restApiDocsData = [
       "id": 0,
       "name": "Unknown",
       "slug": "unknown",
-      "minerNames": null,
-      "sv2": false
+      "minerNames": null
     },
     "avgFee": 12068,
     "avgFeeRate": 20,
@@ -3953,6 +3952,7 @@ export const restApiDocsData = [
     ],
     "coinbaseSignature": "OP_DUP OP_HASH160 OP_PUSHBYTES_20 45160ea9d45f6edefef3977ac0b2cdcc29aa594a OP_EQUALVERIFY OP_CHECKSIG",
     "coinbaseSignatureAscii": "...",
+    "sv2": false,
     "avgTxSize": 579.57,
     "totalInputs": 1424,
     "totalOutputs": 1764,
@@ -4018,8 +4018,7 @@ export const restApiDocsData = [
       "id": 0,
       "name": "Unknown",
       "slug": "unknown",
-      "minerNames": null,
-      "sv2": false
+      "minerNames": null
     },
     "avgFee": 877,
     "avgFeeRate": 5,
@@ -4030,6 +4029,7 @@ export const restApiDocsData = [
     ],
     "coinbaseSignature": "OP_HASH160 OP_PUSHBYTES_20 7bef0b4a4dafa77b2ec52b81659cbcf0d9a91487 OP_EQUAL",
     "coinbaseSignatureAscii": "...",
+    "sv2": false,
     "avgTxSize": 128,
     "totalInputs": 1,
     "totalOutputs": 5,
@@ -4087,8 +4087,7 @@ export const restApiDocsData = [
       "id": 0,
       "name": "Unknown",
       "slug": "unknown",
-      "minerNames": null,
-      "sv2": false
+      "minerNames": null
     },
     "avgFee": 0,
     "avgFeeRate": 0,
@@ -4099,6 +4098,7 @@ export const restApiDocsData = [
     ],
     "coinbaseSignature": "OP_PUSHNUM_1 OP_PUSHBYTES_32 05abb680413d83c523531f6ee6964fdf3b82493d6d8a55b3614d180274e35d12",
     "coinbaseSignatureAscii": "...",
+    "sv2": false,
     "avgTxSize": 0,
     "totalInputs": 0,
     "totalOutputs": 2,
@@ -5141,8 +5141,7 @@ export const restApiDocsData = [
         "id": 105,
         "name": "Binance Pool",
         "slug": "binancepool",
-        "minerNames": null,
-        "sv2": false
+        "minerNames": null
       },
       "avgFee": 10038,
       "avgFeeRate": 16,
@@ -5153,6 +5152,7 @@ export const restApiDocsData = [
       ],
       "coinbaseSignature": "OP_DUP OP_HASH160 OP_PUSHBYTES_20 c499d0604392cc2051d7476056647d1c1bfc3f38 OP_EQUALVERIFY OP_CHECKSIG",
       "coinbaseSignatureAscii": "...",
+      "sv2": false,
       "avgTxSize": 744,
       "totalInputs": 6249,
       "totalOutputs": 6768,
@@ -5205,8 +5205,7 @@ export const restApiDocsData = [
         "id": 0,
         "name": "Unknown",
         "slug": "unknown",
-        "minerNames": null,
-        "sv2": false
+        "minerNames": null
       },
       "avgFee": 31277,
       "avgFeeRate": 143,
@@ -5217,6 +5216,7 @@ export const restApiDocsData = [
       ],
       "coinbaseSignature": "OP_HASH160 OP_PUSHBYTES_20 1320e6542e2146ea486700f4091aa793e7360788 OP_EQUAL",
       "coinbaseSignatureAscii": "...",
+      "sv2": false,
       "avgTxSize": 310.04,
       "totalInputs": 33,
       "totalOutputs": 64,
@@ -5269,8 +5269,7 @@ export const restApiDocsData = [
         "id": 0,
         "name": "Unknown",
         "slug": "unknown",
-        "minerNames": null,
-        "sv2": false
+        "minerNames": null
       },
       "avgFee": 0,
       "avgFeeRate": 0,
@@ -5281,6 +5280,7 @@ export const restApiDocsData = [
       ],
       "coinbaseSignature": "OP_PUSHNUM_1 OP_PUSHBYTES_32 2d31f1ebc0c9e11fabd36ab03229496df60e662940b2f3f077c3ca50efef1bb6",
       "coinbaseSignatureAscii": "...",
+      "sv2": false,
       "avgTxSize": 0,
       "totalInputs": 0,
       "totalOutputs": 2,
