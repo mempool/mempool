@@ -703,7 +703,8 @@ export class TransactionsListComponent implements OnInit, OnChanges, OnDestroy {
   }
 
   sigIsInteresting(sig: SigInfo): boolean {
-    return sig.sighash !== SighashFlag.DEFAULT && sig.sighash !== SighashFlag.ALL;
+    // a puzzle signature is only displayed for an input with no owner signature, so the column must show it
+    return !!sig.pqPuzzle || (sig.sighash !== SighashFlag.DEFAULT && sig.sighash !== SighashFlag.ALL);
   }
 
   shouldShowSignatures(tx): boolean {
