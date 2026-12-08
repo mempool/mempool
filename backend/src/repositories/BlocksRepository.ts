@@ -635,7 +635,7 @@ class BlocksRepository {
         [...heights, ...hashes]
       );
 
-      return rows.map(row => ({
+      return rows.map((row): StaleTipBlock => ({
         id: row.id,
         height: row.height,
         timestamp: row.timestamp,
@@ -1297,6 +1297,7 @@ class BlocksRepository {
       name: dbBlk.poolName,
       slug: dbBlk.poolSlug,
       minerNames: null,
+      sv2: false,
     };
     extras.avgFee = dbBlk.avgFee;
     extras.avgFeeRate = dbBlk.avgFeeRate;

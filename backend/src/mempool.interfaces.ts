@@ -291,7 +291,7 @@ export interface BlockExtension {
     name: string;
     slug: string;
     minerNames: string[] | null;
-    sv2?: boolean;
+    sv2: boolean;
   };
   avgFee: number;
   avgFeeRate: number;

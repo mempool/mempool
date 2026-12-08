@@ -2,7 +2,8 @@ import { isSv2Coinbase } from '../../utils/bitcoin-script';
 
 // Push of block height 975369, as in the example block
 const HEIGHT_PUSH = '0309e20e';
-const EXTRANONCE_PUSH = '14' + '00'.repeat(20);
+// A 47-byte extranonce push whose length byte and contents are all '/', so no test can take its separators from it
+const EXTRANONCE_PUSH = '2f' + '2f'.repeat(47);
 
 /** A coinbase scriptSig with the height, then a push of each given string, then an extranonce */
 function coinbaseWithPushes(...pushes: string[]): string {
