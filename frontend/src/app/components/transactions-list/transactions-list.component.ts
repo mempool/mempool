@@ -309,10 +309,10 @@ export class TransactionsListComponent implements OnInit, OnChanges, OnDestroy {
           // process signature data
           if (tx.vin.length && !tx.vin[0].is_coinbase) {
             const allSigs = tx.vin.map(vin => processInputSignatures(vin));
-            // show only the owner's signatures, unless puzzle signatures are all that authorise the input
+            // show only the owner's signatures; an input signed only by puzzle signatures shows one of them
             tx['_sigs'] = allSigs.map(sigs => {
               const ownerSigs = sigs.filter(sig => !sig.pqPuzzle);
-              return ownerSigs.length ? ownerSigs : sigs;
+              return ownerSigs.length ? ownerSigs : sigs.slice(0, 1);
             });
             tx['_sigmap'] = allSigs.reduce((map, sigs, vindex) => {
               sigs.forEach(sig => {
