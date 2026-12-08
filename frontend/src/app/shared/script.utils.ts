@@ -1150,6 +1150,53 @@ export function pqsbUnlockMarkers(scriptsigAsm: string | undefined): Record<numb
   return markers;
 }
 
+function isPqsbSecretItem(item: string): boolean {
+  return (item.length === 40 || item.length === 64) && !isShortNonceDERSig(item);
+}
+
+/** labels for PQSB-SegWit witnesses that push the revealed secrets and selection indices as separate runs instead of with each round */
+function pqsbGroupedWitnessUnlockMarkers(witness: string[]): Record<number, string> | null {
+  const scriptIdx = witness.length - 1;
+  const markers: Record<number, string> = {};
+  const rounds: number[] = [];
+  let i = 1;
+  while (i < scriptIdx) {
+    const start = i;
+    if (
+      i + 4 <= scriptIdx
+      && isShortNonceDERSig(witness[i])
+      && PQSB_COMPRESSED_PUBKEY_RE.test(witness[i + 1])
+      && isShortNonceDERSig(witness[i + 2])
+      && PQSB_COMPRESSED_PUBKEY_RE.test(witness[i + 3])
+    ) {
+      rounds.push(i);
+      i += 4;
+    } else if (isPqsbSecretItem(witness[i])) {
+      while (i < scriptIdx && isPqsbSecretItem(witness[i])) {
+        i++;
+      }
+      markers[start] = $localize`:@@pqsb.unlock.revealed-secrets:Revealed secrets (${i - start}:entryCount: entries)`;
+    } else if (witness[i].length <= 4) {
+      while (i < scriptIdx && witness[i].length <= 4) {
+        i++;
+      }
+      markers[start] = $localize`:@@pqsb.unlock.selection-indices:Selection indices (${i - start}:entryCount: entries)`;
+    } else {
+      return null;
+    }
+  }
+  if (!rounds.length) {
+    return null;
+  }
+  markers[0] = $localize`:@@pqb.unlock.owner-signature:Owner's ECDSA signature`;
+  rounds.forEach((sigsStart, idx) => {
+    // the round nearest the top of the stack runs first
+    markers[sigsStart] = $localize`:@@pqsb.unlock.round-separator-sigs-keys:Round ${rounds.length - idx}:roundNumber: separator-swap signatures & keys`;
+  });
+  markers[scriptIdx] = $localize`:@@pqsb.unlock.witness-script:PQSB witness script`;
+  return markers;
+}
+
 /** labels for the witness stack items of a P2WSH PQSB-SegWit spend, keyed by witness index */
 export function pqsbWitnessUnlockMarkers(witness: string[] | undefined): Record<number, string> | null {
   if (!witness || witness.length < 7) {
@@ -1175,7 +1222,7 @@ export function pqsbWitnessUnlockMarkers(witness: string[] | undefined): Record<
       || !PQSB_COMPRESSED_PUBKEY_RE.test(witness[i + 3])
       || witness[i + 4].length > 4
     ) {
-      return null;
+      return pqsbGroupedWitnessUnlockMarkers(witness);
     }
     const indexIdx = i + 4;
     rounds.push({ secretIdx, sigsStart, indexIdx });

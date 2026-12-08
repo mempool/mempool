@@ -281,7 +281,7 @@ export class TransactionsListComponent implements OnInit, OnChanges, OnDestroy {
             const witnessScriptHex = extractInputWitnessScriptHex(vin);
             vin.postQuantumWitnessMarkers = postQuantumLockMarkers(witnessScriptHex);
             if (vin.postQuantumWitnessUnlockMarkers === undefined) {
-              vin.postQuantumWitnessUnlockMarkers = postQuantumScheme(witnessScriptHex) === 'pqsb'
+              vin.postQuantumWitnessUnlockMarkers = vin.postQuantumWitnessMarkers && postQuantumScheme(witnessScriptHex) === 'pqsb'
                 ? pqsbWitnessUnlockMarkers(vin.witness)
                 : null;
             }
@@ -309,7 +309,11 @@ export class TransactionsListComponent implements OnInit, OnChanges, OnDestroy {
           // process signature data
           if (tx.vin.length && !tx.vin[0].is_coinbase) {
             const allSigs = tx.vin.map(vin => processInputSignatures(vin));
-            tx['_sigs'] = allSigs.map(sigs => sigs.filter(sig => !sig.pqPuzzle));
+            // show only the owner's signatures, unless puzzle signatures are all that authorise the input
+            tx['_sigs'] = allSigs.map(sigs => {
+              const ownerSigs = sigs.filter(sig => !sig.pqPuzzle);
+              return ownerSigs.length ? ownerSigs : sigs;
+            });
             tx['_sigmap'] = allSigs.reduce((map, sigs, vindex) => {
               sigs.forEach(sig => {
                 map[sig.signature] = { sig, vindex };
