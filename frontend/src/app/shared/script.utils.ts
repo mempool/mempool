@@ -803,10 +803,14 @@ export function postQuantumLockMarkers(hex: string | undefined): Record<number, 
   }
 
   const markers: Record<number, string> = {};
+  // a Binohash-family script that also passes the PQSB checks is Legacy PQSB: name its parts as Espresso's docs do
+  const pqsbLegacy = !!binohash && (pqsbRounds.length > 0 || structuralPqsb);
 
   if (binohash) {
     if (isExactOp(ops[0], opcodes.OP_DEPTH) && isExactOp(ops[2], opcodes.OP_EQUALVERIFY)) {
-      markers[0] = $localize`:@@pqb.lock.depth-guard:Depth guard`;
+      markers[0] = pqsbLegacy
+        ? $localize`:@@pq.lock.pqsb-scriptsig-count:ScriptSig item count`
+        : $localize`:@@pqb.lock.depth-guard:Depth guard`;
       if (
         isExactOp(ops[3], opcodes.OP_DUP)
         && isExactOp(ops[4], opcodes.OP_HASH160)
@@ -814,13 +818,17 @@ export function postQuantumLockMarkers(hex: string | undefined): Record<number, 
         && isExactOp(ops[6], opcodes.OP_EQUALVERIFY)
         && isExactOp(ops[7], opcodes.OP_CHECKSIGVERIFY)
       ) {
-        markers[3] = $localize`:@@pqb.lock.ecdsa-cosignature:ECDSA co-signature`;
+        markers[3] = pqsbLegacy
+          ? $localize`:@@pq.lock.pqsb-cosignature:Co-signature`
+          : $localize`:@@pqb.lock.ecdsa-cosignature:ECDSA co-signature`;
         markers[5] = $localize`:@@pqb.lock.owner-pubkey-hash:Owner's public key hash`;
         if (isExactOp(ops[8], opcodes.OP_2DUP) && isExactOp(ops[9], opcodes.OP_CHECKSIGVERIFY)) {
           markers[8] = $localize`:@@pqb.lock.pinning:Pinning`;
         }
       } else if (ops[3]?.data?.length === 33 && isExactOp(ops[4], opcodes.OP_CHECKSIGVERIFY)) {
-        markers[3] = $localize`:@@pqb.lock.ecdsa-cosignature:ECDSA co-signature`;
+        markers[3] = pqsbLegacy
+          ? $localize`:@@pq.lock.pqsb-cosignature:Co-signature`
+          : $localize`:@@pqb.lock.ecdsa-cosignature:ECDSA co-signature`;
       }
     } else if (binohash.variant === 'qsb') {
       markers[0] = $localize`:@@pqb.lock.pinning:Pinning`;
@@ -835,13 +843,17 @@ export function postQuantumLockMarkers(hex: string | undefined): Record<number, 
         }
         const commitCount = pool.start - commitStart;
         if (commitCount >= BINOHASH_MIN_POOL / 2) {
-          markers[commitStart] ??= multiPool
-            ? $localize`:@@pq.lock.commitment-table-numbered:Commitment table ${idx + 1}:poolNumber: (${commitCount}:entryCount: entries)`
-            : $localize`:@@pq.lock.commitment-table:Commitment table (${commitCount}:entryCount: entries)`;
+          markers[commitStart] ??= pqsbLegacy
+            ? $localize`:@@pq.lock.pqsb-table-commitments:Component ${idx + 1}:componentNumber: table commitments (${commitCount}:entryCount: entries)`
+            : multiPool
+              ? $localize`:@@pq.lock.commitment-table-numbered:Commitment table ${idx + 1}:poolNumber: (${commitCount}:entryCount: entries)`
+              : $localize`:@@pq.lock.commitment-table:Commitment table (${commitCount}:entryCount: entries)`;
         }
-        markers[pool.start] ??= multiPool
-          ? $localize`:@@pq.lock.nonce-pool-numbered:Nonce pool ${idx + 1}:poolNumber: (${pool.dummyCount}:entryCount: entries)`
-          : $localize`:@@pq.lock.nonce-pool:Nonce pool (${pool.dummyCount}:entryCount: entries)`;
+        markers[pool.start] ??= pqsbLegacy
+          ? $localize`:@@pq.lock.pqsb-table-dummies:Component ${idx + 1}:componentNumber: dummy signatures (${pool.dummyCount}:entryCount: entries)`
+          : multiPool
+            ? $localize`:@@pq.lock.nonce-pool-numbered:Nonce pool ${idx + 1}:poolNumber: (${pool.dummyCount}:entryCount: entries)`
+            : $localize`:@@pq.lock.nonce-pool:Nonce pool (${pool.dummyCount}:entryCount: entries)`;
       } else {
         const tableStart = pool.start > 0 && isExactOp(ops[pool.start - 1], opcodes.OP_1) ? pool.start - 1 : pool.start;
         let commitEnd = tableStart;
@@ -854,13 +866,17 @@ export function postQuantumLockMarkers(hex: string | undefined): Record<number, 
         }
         const commitCount = commitEnd - commitStart;
         if (commitCount >= BINOHASH_MIN_POOL / 2) {
-          markers[commitStart] ??= multiPool
-            ? $localize`:@@pq.lock.commitment-table-numbered:Commitment table ${idx + 1}:poolNumber: (${commitCount}:entryCount: entries)`
-            : $localize`:@@pq.lock.commitment-table:Commitment table (${commitCount}:entryCount: entries)`;
+          markers[commitStart] ??= pqsbLegacy
+            ? $localize`:@@pq.lock.pqsb-subset-scalars:Scalars of components 1 to ${binohash.checkmultisigIndices.length}:lastComponent: (${commitCount}:entryCount: entries)`
+            : multiPool
+              ? $localize`:@@pq.lock.commitment-table-numbered:Commitment table ${idx + 1}:poolNumber: (${commitCount}:entryCount: entries)`
+              : $localize`:@@pq.lock.commitment-table:Commitment table (${commitCount}:entryCount: entries)`;
         }
-        markers[tableStart] ??= multiPool
-          ? $localize`:@@pq.lock.nonce-pool-numbered:Nonce pool ${idx + 1}:poolNumber: (${pool.dummyCount}:entryCount: entries)`
-          : $localize`:@@pq.lock.shared-table-entries:Shared table (${pool.dummyCount}:entryCount: entries)`;
+        markers[tableStart] ??= pqsbLegacy
+          ? $localize`:@@pq.lock.pqsb-list:List (${pool.dummyCount}:entryCount: entries)`
+          : multiPool
+            ? $localize`:@@pq.lock.nonce-pool-numbered:Nonce pool ${idx + 1}:poolNumber: (${pool.dummyCount}:entryCount: entries)`
+            : $localize`:@@pq.lock.shared-table-entries:Shared table (${pool.dummyCount}:entryCount: entries)`;
       }
     });
 
@@ -876,7 +892,9 @@ export function postQuantumLockMarkers(hex: string | undefined): Record<number, 
         roundStart = prevCms + 1;
       }
       if (roundStart >= 0 && roundStart < cmsIndex) {
-        markers[roundStart] ??= $localize`:@@pq.lock.round:Round ${idx + 1}:roundNumber:`;
+        markers[roundStart] ??= pqsbLegacy
+          ? $localize`:@@pq.lock.pqsb-list-check:Component ${idx + 1}:componentNumber: list check`
+          : $localize`:@@pq.lock.round:Round ${idx + 1}:roundNumber:`;
       }
       prevCms = cmsIndex;
     });
@@ -896,23 +914,23 @@ export function postQuantumLockMarkers(hex: string | undefined): Record<number, 
     }
     pqsbRounds.forEach((round, idx) => {
       markers[round.opIndex] ??= binohash
-        ? $localize`:@@pq.lock.pqsb-round-hybrid:PQSB round ${idx + 1}:roundNumber: (size ${round.size}:size:)`
+        ? $localize`:@@pq.lock.pqsb-component:Component ${idx}:componentNumber: (T of ${round.size}:size: bytes)`
         : $localize`:@@pq.lock.pqsb-position:Position ${idx + 1}:positionNumber: (T of ${round.size}:size: bytes)`;
     });
     const openingRound = findPqsbLegacyOpeningRound(ops);
     if (openingRound) {
-      markers[openingRound.opIndex] ??= $localize`:@@pq.lock.pqsb-pinning:PQSB pinning (size ${openingRound.size}:size:)`;
+      markers[openingRound.opIndex] ??= $localize`:@@pq.lock.pqsb-component:Component ${0}:componentNumber: (T of ${openingRound.size}:size: bytes)`;
       let pinningCommitments = 0;
       while (ops[openingRound.opIndex + 15 + pinningCommitments]?.data?.length === COMMITMENT_SIZE) {
         pinningCommitments++;
       }
       if (pinningCommitments >= 10) {
-        markers[openingRound.opIndex + 15] ??= $localize`:@@pq.lock.pinning-table:Pinning table (${pinningCommitments}:entryCount: entries)`;
+        markers[openingRound.opIndex + 15] ??= $localize`:@@pq.lock.pqsb-component-0-scalars:Component 0 scalars (${pinningCommitments}:entryCount: entries)`;
       }
     }
     const closingRounds = findPqsbClosingRounds(ops);
     closingRounds.forEach((opIndex, idx) => {
-      markers[opIndex] ??= $localize`:@@pq.lock.pqsb-closing-round:PQSB closing round ${idx + 1}:roundNumber:`;
+      markers[opIndex] ??= $localize`:@@pq.lock.pqsb-second-check:Component ${idx + 1}:componentNumber: second check`;
     });
     if (
       ops.length >= 2
@@ -1070,7 +1088,67 @@ function extractAsmPushHex(item: string | undefined): string | undefined {
   return match?.[1];
 }
 
-/** labels for the ScriptSig items of a PQSB-Legacy spend, keyed by ASM instruction index */
+/** labels for the ScriptSig of a spend of Espresso's earlier public-scalars Legacy PQSB lock, keyed by ASM instruction
+ * index: bottom first, for subset components 2 then 1, signature T, keys A and B, the dummy keys, the table openings
+ * and the table indices; then component 0's T, A and B on top. The scalars are public, so no opening S is pushed, and
+ * there is no co-signature. */
+function pqsbPublicScalarsUnlockMarkers(items: string[]): Record<number, string> | null {
+  const topStart = items.length - 3;
+  if (
+    topStart < 1
+    || !isShortNonceDERSig(extractAsmPushHex(items[topStart]))
+    || !QSB_PUBKEY_RE.test(items[topStart + 1])
+    || !QSB_PUBKEY_RE.test(items[topStart + 2])
+  ) {
+    return null;
+  }
+  const groups: { start: number; keysStart: number; openingsStart: number; indicesStart: number; entries: number }[] = [];
+  let i = 0;
+  while (i < topStart) {
+    const start = i;
+    if (!isShortNonceDERSig(extractAsmPushHex(items[i]))) {
+      return null;
+    }
+    i++;
+    const keysStart = i;
+    while (i < topStart && QSB_PUBKEY_RE.test(items[i])) {
+      i++;
+    }
+    const keyCount = i - keysStart;
+    const openingsStart = i;
+    while (i < topStart && PQSB_SECRET_ITEM_RE.test(items[i])) {
+      i++;
+    }
+    const openingCount = i - openingsStart;
+    const indicesStart = i;
+    while (i < topStart && QSB_SMALL_INT_RE.test(items[i])) {
+      i++;
+    }
+    const indexCount = i - indicesStart;
+    if (openingCount < 1 || keyCount - 2 !== openingCount || indexCount !== openingCount) {
+      return null;
+    }
+    groups.push({ start, keysStart, openingsStart, indicesStart, entries: openingCount });
+  }
+  if (!groups.length) {
+    return null;
+  }
+  const markers: Record<number, string> = {};
+  groups.forEach((group, idx) => {
+    // the bottom group is the last subset component; component 0 is on top
+    const n = groups.length - idx;
+    markers[group.start] = $localize`:@@pqsb.unlock.public-scalars-group:Component ${n}:componentNumber: signature T, keys A and B`;
+    markers[group.keysStart + 2] = $localize`:@@pqsb.unlock.dummy-keys:Component ${n}:componentNumber: dummy keys (${group.entries}:entryCount: entries)`;
+    markers[group.openingsStart] = $localize`:@@pqsb.unlock.table-openings:Component ${n}:componentNumber: table openings (${group.entries}:entryCount: entries)`;
+    markers[group.indicesStart] = $localize`:@@pqsb.unlock.table-indices:Component ${n}:componentNumber: table indices (${group.entries}:entryCount: entries)`;
+  });
+  markers[topStart] = $localize`:@@pqsb.unlock.public-scalars-group:Component ${0}:componentNumber: signature T, keys A and B`;
+  return markers;
+}
+
+/** labels for the ScriptSig items of a Legacy PQSB spend, keyed by ASM instruction index, named as Espresso's docs name
+ * them. Bottom first, for components 3, 2 and 1: the scalar index, opening S, T, A, B, the dummy keys, the list openings
+ * and the list indices; then component 0's scalar index, S, B, T and A; the co-signature on top. */
 export function pqsbUnlockMarkers(scriptsigAsm: string | undefined): Record<number, string> | null {
   if (!scriptsigAsm) {
     return null;
@@ -1081,7 +1159,7 @@ export function pqsbUnlockMarkers(scriptsigAsm: string | undefined): Record<numb
   }
   const ownerSigIdx = items.length - 1;
   if (!isStandardDERSig(extractAsmPushHex(items[ownerSigIdx]))) {
-    return null;
+    return pqsbPublicScalarsUnlockMarkers(items);
   }
   const pinningStart = ownerSigIdx - 5;
   if (
@@ -1095,7 +1173,7 @@ export function pqsbUnlockMarkers(scriptsigAsm: string | undefined): Record<numb
     return null;
   }
 
-  const rounds: { menuIndex: number; sigsStart: number; keysStart: number; secretsStart: number; indicesStart: number }[] = [];
+  const rounds: { menuIndex: number; sigsStart: number; keysStart: number; secretsStart: number; indicesStart: number; entries: number }[] = [];
   let i = 0;
   while (i < pinningStart) {
     if (!QSB_SMALL_INT_RE.test(items[i])) {
@@ -1126,10 +1204,11 @@ export function pqsbUnlockMarkers(scriptsigAsm: string | undefined): Record<numb
       i++;
     }
     const indexCount = i - indicesStart;
-    if (sigCount < 2 || keyCount < 2 || secretCount < 1 || indexCount < 1) {
+    // S and T, then A, B and one dummy key, list opening and list index for each list entry the component opens
+    if (sigCount !== 2 || secretCount < 1 || keyCount - 2 !== secretCount || indexCount !== secretCount) {
       return null;
     }
-    rounds.push({ menuIndex, sigsStart, keysStart, secretsStart, indicesStart });
+    rounds.push({ menuIndex, sigsStart, keysStart, secretsStart, indicesStart, entries: secretCount });
   }
   if (!rounds.length) {
     return null;
@@ -1138,17 +1217,17 @@ export function pqsbUnlockMarkers(scriptsigAsm: string | undefined): Record<numb
   const markers: Record<number, string> = {};
   const totalRounds = rounds.length;
   rounds.forEach((round, idx) => {
-    // Bottom of the ScriptSig stack is consumed by the last round; top is Round 1
-    const roundNumber = totalRounds - idx;
-    markers[round.menuIndex] = $localize`:@@pqsb.unlock.round-menu-index:Round ${roundNumber}:roundNumber: menu index`;
-    markers[round.sigsStart] = $localize`:@@pqsb.unlock.round-separator-sigs:Round ${roundNumber}:roundNumber: separator-swap signatures`;
-    markers[round.keysStart] = $localize`:@@pqsb.unlock.round-recovered-keys:Round ${roundNumber}:roundNumber: recovered keys`;
-    markers[round.secretsStart] = $localize`:@@pqsb.unlock.round-secrets:Round ${roundNumber}:roundNumber: revealed secrets`;
-    markers[round.indicesStart] = $localize`:@@pqsb.unlock.round-indices:Round ${roundNumber}:roundNumber: selection indices (stack positions)`;
+    // the bottom group is component 3; component 0 sits above component 1
+    const n = totalRounds - idx;
+    markers[round.menuIndex] = $localize`:@@pqsb.unlock.scalar-index:Component ${n}:componentNumber: scalar index`;
+    markers[round.sigsStart] = $localize`:@@pqsb.unlock.component-group:Component ${n}:componentNumber: opening, signature T, keys A and B`;
+    markers[round.keysStart + 2] = $localize`:@@pqsb.unlock.dummy-keys:Component ${n}:componentNumber: dummy keys (${round.entries}:entryCount: entries)`;
+    markers[round.secretsStart] = $localize`:@@pqsb.unlock.list-openings:Component ${n}:componentNumber: list openings (${round.entries}:entryCount: entries)`;
+    markers[round.indicesStart] = $localize`:@@pqsb.unlock.list-indices:Component ${n}:componentNumber: list indices (${round.entries}:entryCount: entries)`;
   });
-  markers[pinningStart] = $localize`:@@pqb.unlock.pinning-menu-index:Pinning menu index`;
-  markers[pinningStart + 1] = $localize`:@@pqsb.unlock.pinning-separator-sigs:Pinning separator-swap signatures & keys`;
-  markers[ownerSigIdx] = $localize`:@@pqb.unlock.owner-signature:Owner's ECDSA signature`;
+  markers[pinningStart] = $localize`:@@pqsb.unlock.scalar-index:Component ${0}:componentNumber: scalar index`;
+  markers[pinningStart + 1] = $localize`:@@pqsb.unlock.component-0-group:Component 0 opening, key B, signature T, key A`;
+  markers[ownerSigIdx] = $localize`:@@pqsb.unlock.cosignature:Co-signature`;
   return markers;
 }
 
