@@ -2,9 +2,9 @@ import { ChangeDetectionStrategy, Component, HostListener, Inject, OnDestroy, On
 import { SeoService } from '@app/services/seo.service';
 import { OpenGraphService } from '@app/services/opengraph.service';
 import { WebsocketService } from '@app/services/websocket.service';
-import type { Acceleration, BlockExtended } from '@interfaces/node-api.interface';
+import type { AcceleratedBlock, Acceleration, BlockExtended } from '@interfaces/node-api.interface';
 import { StateService } from '@app/services/state.service';
-import { Observable, Subscription, catchError, combineLatest, distinctUntilChanged, map, of, share, switchMap, tap } from 'rxjs';
+import { Observable, Subscription, catchError, combineLatest, debounceTime, distinctUntilChanged, filter, map, merge, of, share, switchMap, tap } from 'rxjs';
 import { Color } from '@components/block-overview-graph/sprite-types';
 import { hexToColor } from '@components/block-overview-graph/utils';
 import TxView from '@components/block-overview-graph/tx-view';
@@ -13,10 +13,30 @@ import { ServicesApiServices } from '@app/services/services-api.service';
 import { detectWebGL } from '@app/shared/graphs.utils';
 import { AudioService } from '@app/services/audio.service';
 import { ThemeService } from '@app/services/theme.service';
+import { EtaService } from '@app/services/eta.service';
 
 const acceleratedColor: Color = hexToColor('8F5FF6');
 const normalColors = defaultMempoolFeeColors.map(hex => hexToColor(hex + '5F'));
 const contrastColors = contrastMempoolFeeColors.map(hex => hexToColor(hex.slice(0,6) + '5F'));
+
+const MINED_ACCELERATIONS = 50; // how many of the newest mined accelerations the dashboard asks for
+
+// The mined blocks that hold accelerations, by height. As on the transaction page, an acceleration counts only when
+// the block's pool was among those accelerating it. Fewer rows than were asked for are the whole history. A full
+// page, whose rows come newest request first, may hold only some of the blocks its last few rows name, since requests
+// made together can be mined a block or two apart: those blocks are left out, not shown with part of their figures.
+function groupAccelerationsByBlock(accelerations: Acceleration[]): Record<number, AcceleratedBlock> {
+  const from = accelerations.length < MINED_ACCELERATIONS ? 0 : Math.max(...accelerations.slice(-3).map((acceleration) => acceleration.blockHeight)) + 1;
+  const blocks: Record<number, AcceleratedBlock> = {};
+  for (const acceleration of accelerations) {
+    if (acceleration.blockHeight >= from && acceleration.pools.includes(acceleration.minedByPoolUniqueId)) {
+      const block = blocks[acceleration.blockHeight] ??= { accelerations: 0, bidBoost: 0 };
+      block.accelerations++;
+      block.bidBoost += acceleration.boostCost ?? acceleration.bidBoost;
+    }
+  }
+  return blocks;
+}
 
 interface AccelerationBlock extends BlockExtended {
   accelerationCount: number,
@@ -41,6 +61,7 @@ export class AcceleratorDashboardComponent implements OnInit, OnDestroy {
   timespan: '24h' | '1m' | '1y' | 'all' = '24h';
 
   accelerationDeltaSubscription: Subscription;
+  acceleratedMempoolBlocksSubscription: Subscription;
 
   graphHeight: number = 300;
   theme: ThemeService;
@@ -52,6 +73,7 @@ export class AcceleratorDashboardComponent implements OnInit, OnDestroy {
     private serviceApiServices: ServicesApiServices,
     private audioService: AudioService,
     private stateService: StateService,
+    private etaService: EtaService,
   ) {
     this.webGlEnabled = this.stateService.isBrowser && detectWebGL();
     this.seoService.setTitle($localize`:@@6b867dc61c6a92f3229f1950f9f2d414790cce95:Accelerator Dashboard`);
@@ -96,10 +118,20 @@ export class AcceleratorDashboardComponent implements OnInit, OnDestroy {
       share(),
     );
 
-    this.minedAccelerations$ = this.stateService.chainTip$.pipe(
-      distinctUntilChanged(),
+    // every block starts dimmed, so that none dims a moment after it is drawn: those with accelerations are lit as the answers come
+    this.stateService.acceleratedBlocks$.next({});
+    this.stateService.acceleratedMempoolBlocks$.next({});
+
+    this.minedAccelerations$ = merge(
+      this.stateService.chainTip$.pipe(distinctUntilChanged()),
+      // the history trails a new block by a few seconds: ask once more when accelerations have left the pending list
+      this.stateService.accelerations$.pipe(filter((delta) => delta.removed.length > 0), debounceTime(3000)),
+    ).pipe(
       switchMap(() => {
-        return this.serviceApiServices.getAccelerationHistory$({ status: 'completed_provisional,completed', pageLength: 6 }).pipe(
+        return this.serviceApiServices.getAccelerationHistory$({ status: 'completed_provisional,completed', pageLength: MINED_ACCELERATIONS }).pipe(
+          tap((accelerations) => {
+            this.stateService.acceleratedBlocks$.next(groupAccelerationsByBlock(accelerations));
+          }),
           catchError(() => {
             return of([]);
           }),
@@ -107,6 +139,20 @@ export class AcceleratorDashboardComponent implements OnInit, OnDestroy {
       }),
       share(),
     );
+
+    this.acceleratedMempoolBlocksSubscription = combineLatest([
+      this.pendingAccelerations$,
+      this.stateService.mempoolBlocks$,
+    ]).subscribe(([accelerations, mempoolBlocks]) => {
+      // a pending acceleration is in the projected block its boosted fee rate reaches
+      const blocks: Record<number, number> = {};
+      for (const acceleration of accelerations) {
+        const feeRate = (acceleration.effectiveFee + acceleration.feeDelta) / acceleration.effectiveVsize;
+        const index = mempoolBlocks.length ? this.etaService.mempoolPositionFromFees(feeRate, mempoolBlocks).block : 0;
+        blocks[index] = (blocks[index] || 0) + 1;
+      }
+      this.stateService.acceleratedMempoolBlocks$.next(blocks);
+    });
 
     this.blocks$ = combineLatest([
       this.accelerations$,
@@ -165,6 +211,9 @@ export class AcceleratorDashboardComponent implements OnInit, OnDestroy {
 
   ngOnDestroy(): void {
     this.accelerationDeltaSubscription.unsubscribe();
+    this.stateService.acceleratedBlocks$.next(null);
+    this.acceleratedMempoolBlocksSubscription.unsubscribe();
+    this.stateService.acceleratedMempoolBlocks$.next(null);
     this.websocketService.stopTrackAccelerations();
   }
 

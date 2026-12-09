@@ -68,6 +68,8 @@ export class MempoolBlocksComponent implements OnInit, OnChanges, OnDestroy {
   timeLtrSubscription: Subscription;
   timeLtr: boolean;
   animateEntry: boolean = false;
+  acceleratedMempoolBlocksSubscription: Subscription;
+  acceleratedMempoolBlocks: Record<number, number> | null = null;
 
   blockOffset: number = 155;
   blockPadding: number = 30;
@@ -135,6 +137,11 @@ export class MempoolBlocksComponent implements OnInit, OnChanges, OnDestroy {
 
     this.timeLtrSubscription = this.stateService.timeLtr.subscribe((ltr) => {
       this.timeLtr = !this.forceRtl && !!ltr;
+      this.cd.markForCheck();
+    });
+
+    this.acceleratedMempoolBlocksSubscription = this.stateService.acceleratedMempoolBlocks$.subscribe((blocks) => {
+      this.acceleratedMempoolBlocks = blocks;
       this.cd.markForCheck();
     });
 
@@ -307,6 +314,7 @@ export class MempoolBlocksComponent implements OnInit, OnChanges, OnDestroy {
     this.networkSubscription.unsubscribe();
     this.blockDisplayModeSubscription.unsubscribe();
     this.timeLtrSubscription.unsubscribe();
+    this.acceleratedMempoolBlocksSubscription.unsubscribe();
     this.themeStateSubscription.unsubscribe();
     this.chainTipSubscription.unsubscribe();
     this.keySubscription.unsubscribe();
