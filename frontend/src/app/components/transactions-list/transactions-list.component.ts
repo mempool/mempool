@@ -16,10 +16,10 @@ import { OrdApiService } from '@app/services/ord-api.service';
 import { Inscription } from '@app/shared/ord/inscription.utils';
 import { Etching, Runestone } from '@app/shared/ord/rune.utils';
 import { ADDRESS_SIMILARITY_THRESHOLD, AddressMatch, AddressSimilarity, AddressType, AddressTypeInfo, checkedCompareAddressStrings, detectAddressType } from '@app/shared/address-utils';
-import { processInputSignatures, Sighash, SigInfo, SighashLabels, parseTaproot } from '@app/shared/transaction.utils';
+import { getSigLabel, processInputSignatures, Sighash, SigInfo, SighashLabels, parseTaproot } from '@app/shared/transaction.utils';
 import { ActivatedRoute } from '@angular/router';
 import { SighashFlag } from '@app/shared/transaction.utils';
-import { extractInputWitnessScriptHex, extractLastPushHex, postQuantumLockMarkers, postQuantumScheme, postQuantumUnlockMarkers, scriptHash } from '@app/shared/script.utils';
+import { extractInputWitnessScriptHex, extractLastPushHex, postQuantumLockMarkers, postQuantumScheme, postQuantumUnlockMarkers, pqsbWitnessUnlockMarkers, scriptHash } from '@app/shared/script.utils';
 
 @Component({
   selector: 'app-transactions-list',
@@ -80,6 +80,7 @@ export class TransactionsListComponent implements OnInit, OnChanges, OnDestroy {
   selectedSig: { txIndex: number, vindex: number, sig: SigInfo } | null = null;
   sigHighlights: { vin: boolean[], vout: boolean[] } = { vin: [], vout: [] };
   sighashLabels = SighashLabels;
+  getSigLabel = getSigLabel;
 
   signaturesPreference: SignaturesMode = null;
   signaturesOverride: SignaturesMode = null;
@@ -134,6 +135,7 @@ export class TransactionsListComponent implements OnInit, OnChanges, OnDestroy {
               }
               return forkJoin(batches.map(batch => { return this.electrsApiService.cachedRequest(this.electrsApiService.getOutspendsBatched$, 250, batch); })).pipe(
                 map(batchedOutspends => ({ txIds, outspends: batchedOutspends.flat(1) })),
+                catchError(() => of({ txIds, outspends: [] })),
               );
             } else {
               return of({ txIds, outspends: [] });
@@ -171,11 +173,8 @@ export class TransactionsListComponent implements OnInit, OnChanges, OnDestroy {
             filter(() => this.stateService.networkSupportsLightning() && !this.txPreview),
             switchMap((txIds) => this.apiService.getChannelByTxIds$(txIds).pipe(
               map(channels => channels.map((channel, i) => ({ txid: txIds[i], channel }))),
+              catchError(() => of([])),
             )),
-            catchError((error) => {
-              // handle 404
-              return of([]);
-            }),
             tap((channels) => {
               if (!this.transactions) {
                 return;
@@ -277,7 +276,13 @@ export class TransactionsListComponent implements OnInit, OnChanges, OnDestroy {
             vin.postQuantumUnlockMarkers = postQuantumUnlockMarkers(vin.prevout.postQuantumScheme, vin.scriptsig_asm);
           }
           if (vin.inner_witnessscript_asm && vin.postQuantumWitnessMarkers === undefined) {
-            vin.postQuantumWitnessMarkers = postQuantumLockMarkers(extractInputWitnessScriptHex(vin));
+            const witnessScriptHex = extractInputWitnessScriptHex(vin);
+            vin.postQuantumWitnessMarkers = postQuantumLockMarkers(witnessScriptHex);
+            if (vin.postQuantumWitnessUnlockMarkers === undefined) {
+              vin.postQuantumWitnessUnlockMarkers = postQuantumScheme(witnessScriptHex) === 'pqsb'
+                ? pqsbWitnessUnlockMarkers(vin.witness)
+                : null;
+            }
           }
           if (vin.inner_redeemscript_asm && vin.postQuantumRedeemMarkers === undefined) {
             vin.postQuantumRedeemMarkers = postQuantumLockMarkers(extractLastPushHex(vin.scriptsig));
@@ -301,8 +306,9 @@ export class TransactionsListComponent implements OnInit, OnChanges, OnDestroy {
 
           // process signature data
           if (tx.vin.length && !tx.vin[0].is_coinbase) {
-            tx['_sigs'] = tx.vin.map(vin => processInputSignatures(vin));
-            tx['_sigmap'] = tx['_sigs'].reduce((map, sigs, vindex) => {
+            const allSigs = tx.vin.map(vin => processInputSignatures(vin));
+            tx['_sigs'] = allSigs.map(sigs => sigs.filter(sig => !sig.pqPuzzle));
+            tx['_sigmap'] = allSigs.reduce((map, sigs, vindex) => {
               sigs.forEach(sig => {
                 map[sig.signature] = { sig, vindex };
               });
