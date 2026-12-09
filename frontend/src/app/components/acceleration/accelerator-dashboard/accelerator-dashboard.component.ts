@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, HostListener, Inject, OnDestroy, On
 import { SeoService } from '@app/services/seo.service';
 import { OpenGraphService } from '@app/services/opengraph.service';
 import { WebsocketService } from '@app/services/websocket.service';
-import type { AcceleratedBlock, Acceleration, BlockExtended } from '@interfaces/node-api.interface';
+import type { AcceleratedBlock, AcceleratedBlocks, Acceleration, BlockExtended } from '@interfaces/node-api.interface';
 import { StateService } from '@app/services/state.service';
 import { Observable, Subscription, catchError, combineLatest, debounceTime, distinctUntilChanged, filter, map, merge, of, share, switchMap, tap } from 'rxjs';
 import { Color } from '@components/block-overview-graph/sprite-types';
@@ -19,16 +19,15 @@ const acceleratedColor: Color = hexToColor('8F5FF6');
 const normalColors = defaultMempoolFeeColors.map(hex => hexToColor(hex + '5F'));
 const contrastColors = contrastMempoolFeeColors.map(hex => hexToColor(hex.slice(0,6) + '5F'));
 
-// The accelerations of each block the history covers, by height, with null for a block that holds none. As on the
-// transaction page, one counts only when the block's pool was among those accelerating it. The rows come newest
-// request first, and requests made together can be mined a block or two apart: the rows may hold only some of the
-// blocks their last few name, and say nothing of the blocks before, so the range starts above the last three rows.
-function groupAccelerationsByBlock(accelerations: Acceleration[], tip: number): Record<number, AcceleratedBlock | null> {
-  const from = Math.max(...accelerations.slice(-3).map((acceleration) => acceleration.blockHeight)) + 1;
-  const blocks: Record<number, AcceleratedBlock | null> = {};
-  for (let height = from; height <= tip; height++) {
-    blocks[height] = null;
-  }
+const MINED_ACCELERATIONS = 50; // how many of the newest mined accelerations the dashboard asks for
+
+// The accelerations of each block the history covers, by height. As on the transaction page, one counts only when the
+// block's pool was among those accelerating it. Fewer rows than were asked for are the whole history. A full page,
+// whose rows come newest request first, may hold only some of the blocks its last few rows name, since requests made
+// together can be mined a block or two apart, and says nothing of the blocks before: it covers those above them.
+function groupAccelerationsByBlock(accelerations: Acceleration[]): AcceleratedBlocks {
+  const from = accelerations.length < MINED_ACCELERATIONS ? 0 : Math.max(...accelerations.slice(-3).map((acceleration) => acceleration.blockHeight)) + 1;
+  const blocks: Record<number, AcceleratedBlock> = {};
   for (const acceleration of accelerations) {
     if (acceleration.blockHeight >= from && acceleration.pools.includes(acceleration.minedByPoolUniqueId)) {
       const block = blocks[acceleration.blockHeight] ??= { accelerations: 0, bidBoost: 0 };
@@ -36,7 +35,7 @@ function groupAccelerationsByBlock(accelerations: Acceleration[], tip: number): 
       block.bidBoost += acceleration.boostCost ?? acceleration.bidBoost;
     }
   }
-  return blocks;
+  return { from, blocks };
 }
 
 interface AccelerationBlock extends BlockExtended {
@@ -125,12 +124,9 @@ export class AcceleratorDashboardComponent implements OnInit, OnDestroy {
       this.stateService.accelerations$.pipe(filter((delta) => delta.removed.length > 0), debounceTime(3000)),
     ).pipe(
       switchMap(() => {
-        const tip = this.stateService.latestBlockHeight;
-        return this.serviceApiServices.getAccelerationHistory$({ status: 'completed_provisional,completed', pageLength: 50 }).pipe(
+        return this.serviceApiServices.getAccelerationHistory$({ status: 'completed_provisional,completed', pageLength: MINED_ACCELERATIONS }).pipe(
           tap((accelerations) => {
-            if (accelerations.length) {
-              this.stateService.acceleratedBlocks$.next(groupAccelerationsByBlock(accelerations, tip));
-            }
+            this.stateService.acceleratedBlocks$.next(groupAccelerationsByBlock(accelerations));
           }),
           catchError(() => {
             return of([]);

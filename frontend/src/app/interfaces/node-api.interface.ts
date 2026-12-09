@@ -453,6 +453,11 @@ export interface AcceleratedBlock {
   bidBoost: number; // the sum of their bid boosts, in sats
 }
 
+export interface AcceleratedBlocks {
+  from: number; // the lowest height the acceleration history covers: a block from there up that isn't listed holds none
+  blocks: Record<number, AcceleratedBlock>; // by height
+}
+
 export interface AccelerationHistoryParams {
   status?: string; // Single status or comma separated list of status
   timeframe?: string;

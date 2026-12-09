@@ -3,7 +3,7 @@ import { Observable, Subscription, delay, filter, tap } from 'rxjs';
 import { StateService } from '@app/services/state.service';
 import { specialBlocks } from '@app/app.constants';
 import { BlockExtended } from '@interfaces/node-api.interface';
-import type { AcceleratedBlock } from '@interfaces/node-api.interface';
+import type { AcceleratedBlocks } from '@interfaces/node-api.interface';
 import { Location } from '@angular/common';
 import { CacheService } from '@app/services/cache.service';
 
@@ -63,7 +63,7 @@ export class BlockchainBlocksComponent implements OnInit, OnChanges, OnDestroy {
   timeLtrSubscription: Subscription;
   timeLtr: boolean;
   acceleratedBlocksSubscription: Subscription;
-  acceleratedBlocks: Record<number, AcceleratedBlock | null> | null = null;
+  acceleratedBlocks: AcceleratedBlocks | null = null;
 
   blockOffset: number = 155;
   dividerBlockOffset: number = 205;

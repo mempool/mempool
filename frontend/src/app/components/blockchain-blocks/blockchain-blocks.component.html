@@ -14,8 +14,8 @@
         id="bitcoin-block-{{ block.height }}" [ngStyle]="blockStyles[i]"
         [style]="blockTransformation"
         [class.blink-bg]="isSpecial(block.height)"
-        [class.no-accelerations]="acceleratedBlocks && acceleratedBlocks[block.height] === null"
-        [class.has-accelerations]="acceleratedBlocks?.[block.height]">
+        [class.no-accelerations]="acceleratedBlocks && block.height >= acceleratedBlocks.from && !acceleratedBlocks.blocks[block.height]"
+        [class.has-accelerations]="acceleratedBlocks?.blocks[block.height]">
         <a draggable="false" [routerLink]="[getHref(i, block) | relativeUrl]" [state]="{ data: { block: block } }"
           class="blockLink" [ngClass]="{'disabled': (this.stateService.blockScrolling$ | async)}">&nbsp;</a>
         <div *ngIf="!minimal" [attr.data-cy]="'bitcoin-block-' + i + '-height'" class="block-height">
@@ -58,7 +58,7 @@
             </ng-template>
             <div [attr.data-cy]="'bitcoin-block-' + offset + '-index-' + i + '-total-fees'" *ngIf="blockDisplayMode === 'fees'; else noMiningInfo"
               class="block-size">
-              @if (acceleratedBlocks?.[block.height]?.bidBoost; as bidBoost) {
+              @if (acceleratedBlocks?.blocks[block.height]?.bidBoost; as bidBoost) {
                 +{{ bidBoost < 1000000 ? (bidBoost | number) : (bidBoost | amountShortener : 1) }} <span i18n="shared.sats">sats</span>
               } @else {
                 <app-amount [satoshis]="block.extras?.totalFees ?? 0" digitsInfo="1.2-3" [noFiat]="true"></app-amount>
@@ -69,7 +69,7 @@
               class="block-size" [innerHTML]="'&lrm;' + (block.size | bytes: 2)"></div>
             </ng-template>
             <div [attr.data-cy]="'bitcoin-block-' + i + '-transactions'" class="transaction-count">
-              @if (acceleratedBlocks?.[block.height]; as accelerated) {
+              @if (acceleratedBlocks?.blocks[block.height]; as accelerated) {
                 <ng-container
                   *ngTemplateOutlet="accelerated.accelerations === 1 ? accelerationsSingular : accelerationsPlural; context: {$implicit: accelerated.accelerations | number}"></ng-container>
               } @else {
