@@ -183,6 +183,8 @@ export class StateService {
   liveAccelerations$: Observable<Acceleration[]>;
   // while the accelerator dashboard is open: the accelerations of each mined block its history covers, by height (null for a block with none)
   acceleratedBlocks$ = new BehaviorSubject<Record<number, AcceleratedBlock | null> | null>(null);
+  // ...and how many pending accelerations each projected block holds, by index
+  acceleratedMempoolBlocks$ = new BehaviorSubject<Record<number, number> | null>(null);
   stratumJobUpdate$ = new Subject<{ state: Record<string, StratumJob> } | { job: StratumJob }>();
   stratumJobs$ = new BehaviorSubject<Record<string, StratumJob>>({});
   txConfirmed$ = new Subject<[string, BlockExtended]>();

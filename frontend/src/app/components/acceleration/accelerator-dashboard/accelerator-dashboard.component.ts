@@ -13,6 +13,7 @@ import { ServicesApiServices } from '@app/services/services-api.service';
 import { detectWebGL } from '@app/shared/graphs.utils';
 import { AudioService } from '@app/services/audio.service';
 import { ThemeService } from '@app/services/theme.service';
+import { EtaService } from '@app/services/eta.service';
 
 const acceleratedColor: Color = hexToColor('8F5FF6');
 const normalColors = defaultMempoolFeeColors.map(hex => hexToColor(hex + '5F'));
@@ -61,6 +62,7 @@ export class AcceleratorDashboardComponent implements OnInit, OnDestroy {
   timespan: '24h' | '1m' | '1y' | 'all' = '24h';
 
   accelerationDeltaSubscription: Subscription;
+  acceleratedMempoolBlocksSubscription: Subscription;
 
   graphHeight: number = 300;
   theme: ThemeService;
@@ -72,6 +74,7 @@ export class AcceleratorDashboardComponent implements OnInit, OnDestroy {
     private serviceApiServices: ServicesApiServices,
     private audioService: AudioService,
     private stateService: StateService,
+    private etaService: EtaService,
   ) {
     this.webGlEnabled = this.stateService.isBrowser && detectWebGL();
     this.seoService.setTitle($localize`:@@6b867dc61c6a92f3229f1950f9f2d414790cce95:Accelerator Dashboard`);
@@ -137,6 +140,20 @@ export class AcceleratorDashboardComponent implements OnInit, OnDestroy {
       share(),
     );
 
+    this.acceleratedMempoolBlocksSubscription = combineLatest([
+      this.pendingAccelerations$,
+      this.stateService.mempoolBlocks$,
+    ]).subscribe(([accelerations, mempoolBlocks]) => {
+      // a pending acceleration is in the projected block its boosted fee rate reaches
+      const blocks: Record<number, number> = {};
+      for (const acceleration of accelerations) {
+        const feeRate = (acceleration.effectiveFee + acceleration.feeDelta) / acceleration.effectiveVsize;
+        const index = mempoolBlocks.length ? this.etaService.mempoolPositionFromFees(feeRate, mempoolBlocks).block : 0;
+        blocks[index] = (blocks[index] || 0) + 1;
+      }
+      this.stateService.acceleratedMempoolBlocks$.next(blocks);
+    });
+
     this.blocks$ = combineLatest([
       this.accelerations$,
       this.stateService.blocks$.pipe(
@@ -195,6 +212,8 @@ export class AcceleratorDashboardComponent implements OnInit, OnDestroy {
   ngOnDestroy(): void {
     this.accelerationDeltaSubscription.unsubscribe();
     this.stateService.acceleratedBlocks$.next(null);
+    this.acceleratedMempoolBlocksSubscription.unsubscribe();
+    this.stateService.acceleratedMempoolBlocks$.next(null);
     this.websocketService.stopTrackAccelerations();
   }
 
