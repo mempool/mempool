@@ -448,6 +448,11 @@ export interface Acceleration {
   canceled?: number;
 }
 
+export interface AcceleratedBlock {
+  accelerations: number; // how many of the block's transactions were accelerated
+  bidBoost: number; // the sum of their bid boosts, in sats
+}
+
 export interface AccelerationHistoryParams {
   status?: string; // Single status or comma separated list of status
   timeframe?: string;

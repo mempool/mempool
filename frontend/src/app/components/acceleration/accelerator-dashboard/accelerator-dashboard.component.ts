@@ -2,9 +2,9 @@ import { ChangeDetectionStrategy, Component, HostListener, Inject, OnDestroy, On
 import { SeoService } from '@app/services/seo.service';
 import { OpenGraphService } from '@app/services/opengraph.service';
 import { WebsocketService } from '@app/services/websocket.service';
-import type { Acceleration, BlockExtended } from '@interfaces/node-api.interface';
+import type { AcceleratedBlock, Acceleration, BlockExtended } from '@interfaces/node-api.interface';
 import { StateService } from '@app/services/state.service';
-import { Observable, Subscription, catchError, combineLatest, distinctUntilChanged, map, of, share, switchMap, tap } from 'rxjs';
+import { Observable, Subscription, catchError, combineLatest, debounceTime, distinctUntilChanged, filter, map, merge, of, share, switchMap, tap } from 'rxjs';
 import { Color } from '@components/block-overview-graph/sprite-types';
 import { hexToColor } from '@components/block-overview-graph/utils';
 import TxView from '@components/block-overview-graph/tx-view';
@@ -17,6 +17,26 @@ import { ThemeService } from '@app/services/theme.service';
 const acceleratedColor: Color = hexToColor('8F5FF6');
 const normalColors = defaultMempoolFeeColors.map(hex => hexToColor(hex + '5F'));
 const contrastColors = contrastMempoolFeeColors.map(hex => hexToColor(hex.slice(0,6) + '5F'));
+
+// The accelerations of each block the history covers, by height, with null for a block that holds none. As on the
+// transaction page, one counts only when the block's pool was among those accelerating it. The rows come newest
+// request first, and requests made together can be mined a block or two apart: the rows may hold only some of the
+// blocks their last few name, and say nothing of the blocks before, so the range starts above the last three rows.
+function groupAccelerationsByBlock(accelerations: Acceleration[], tip: number): Record<number, AcceleratedBlock | null> {
+  const from = Math.max(...accelerations.slice(-3).map((acceleration) => acceleration.blockHeight)) + 1;
+  const blocks: Record<number, AcceleratedBlock | null> = {};
+  for (let height = from; height <= tip; height++) {
+    blocks[height] = null;
+  }
+  for (const acceleration of accelerations) {
+    if (acceleration.blockHeight >= from && acceleration.pools.includes(acceleration.minedByPoolUniqueId)) {
+      const block = blocks[acceleration.blockHeight] ??= { accelerations: 0, bidBoost: 0 };
+      block.accelerations++;
+      block.bidBoost += acceleration.boostCost ?? acceleration.bidBoost;
+    }
+  }
+  return blocks;
+}
 
 interface AccelerationBlock extends BlockExtended {
   accelerationCount: number,
@@ -96,10 +116,19 @@ export class AcceleratorDashboardComponent implements OnInit, OnDestroy {
       share(),
     );
 
-    this.minedAccelerations$ = this.stateService.chainTip$.pipe(
-      distinctUntilChanged(),
+    this.minedAccelerations$ = merge(
+      this.stateService.chainTip$.pipe(distinctUntilChanged()),
+      // the history trails a new block by a few seconds: ask once more when accelerations have left the pending list
+      this.stateService.accelerations$.pipe(filter((delta) => delta.removed.length > 0), debounceTime(3000)),
+    ).pipe(
       switchMap(() => {
-        return this.serviceApiServices.getAccelerationHistory$({ status: 'completed_provisional,completed', pageLength: 6 }).pipe(
+        const tip = this.stateService.latestBlockHeight;
+        return this.serviceApiServices.getAccelerationHistory$({ status: 'completed_provisional,completed', pageLength: 50 }).pipe(
+          tap((accelerations) => {
+            if (accelerations.length) {
+              this.stateService.acceleratedBlocks$.next(groupAccelerationsByBlock(accelerations, tip));
+            }
+          }),
           catchError(() => {
             return of([]);
           }),
@@ -165,6 +194,7 @@ export class AcceleratorDashboardComponent implements OnInit, OnDestroy {
 
   ngOnDestroy(): void {
     this.accelerationDeltaSubscription.unsubscribe();
+    this.stateService.acceleratedBlocks$.next(null);
     this.websocketService.stopTrackAccelerations();
   }
 

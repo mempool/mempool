@@ -3,6 +3,7 @@ import { Observable, Subscription, delay, filter, tap } from 'rxjs';
 import { StateService } from '@app/services/state.service';
 import { specialBlocks } from '@app/app.constants';
 import { BlockExtended } from '@interfaces/node-api.interface';
+import type { AcceleratedBlock } from '@interfaces/node-api.interface';
 import { Location } from '@angular/common';
 import { CacheService } from '@app/services/cache.service';
 
@@ -61,6 +62,8 @@ export class BlockchainBlocksComponent implements OnInit, OnChanges, OnDestroy {
   arrowTransition = '1s';
   timeLtrSubscription: Subscription;
   timeLtr: boolean;
+  acceleratedBlocksSubscription: Subscription;
+  acceleratedBlocks: Record<number, AcceleratedBlock | null> | null = null;
 
   blockOffset: number = 155;
   dividerBlockOffset: number = 205;
@@ -86,6 +89,11 @@ export class BlockchainBlocksComponent implements OnInit, OnChanges, OnDestroy {
 
   ngOnInit() {
     this.dynamicBlocksAmount = Math.min(8, this.stateService.env.KEEP_BLOCKS_AMOUNT);
+
+    this.acceleratedBlocksSubscription = this.stateService.acceleratedBlocks$.subscribe((blocks) => {
+      this.acceleratedBlocks = blocks;
+      this.cd.markForCheck();
+    });
 
     this.blockDisplayMode = this.stateService.blockDisplayMode$.value as 'size' | 'fees';
     this.blockDisplayModeSubscription = this.stateService.blockDisplayMode$
@@ -228,6 +236,7 @@ export class BlockchainBlocksComponent implements OnInit, OnChanges, OnDestroy {
     this.markBlockSubscription.unsubscribe();
     this.blockDisplayModeSubscription.unsubscribe();
     this.timeLtrSubscription.unsubscribe();
+    this.acceleratedBlocksSubscription.unsubscribe();
     clearInterval(this.interval);
   }
 
