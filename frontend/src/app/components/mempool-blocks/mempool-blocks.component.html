@@ -28,10 +28,9 @@
               </ng-template>
               <div [attr.data-cy]="'mempool-block-' + i + '-transaction-count'" class="transaction-count">
                 @if (acceleratedMempoolBlocks?.[i]; as accelerations) {
-                  <ng-container *ngTemplateOutlet="accelerations === 1 ? accelerationsSingular : accelerationsPlural; context: {$implicit: accelerations | number}"></ng-container><span class="accelerating"></span>
-                } @else {
-                  <ng-container *ngTemplateOutlet="projectedBlock.nTx === 1 ? transactionsSingular : transactionsPlural; context: {$implicit: projectedBlock.nTx | number}"></ng-container>
+                  <span class="accelerated-line"><ng-container *ngTemplateOutlet="accelerations === 1 ? accelerationsSingular : accelerationsPlural; context: {$implicit: accelerations | number}"></ng-container><span class="accelerating"></span></span>
                 }
+                <span [class.usual-line]="acceleratedMempoolBlocks?.[i]"><ng-container *ngTemplateOutlet="projectedBlock.nTx === 1 ? transactionsSingular : transactionsPlural; context: {$implicit: projectedBlock.nTx | number}"></ng-container></span>
                 <ng-template #transactionsSingular let-i i18n="shared.transaction-count.singular">{{ i }} transaction</ng-template>
                 <ng-template #transactionsPlural let-i i18n="shared.transaction-count.plural">{{ i }} transactions</ng-template>
                 <ng-template #accelerationsSingular let-i i18n="accelerator.acceleration-count.singular">{{ i }} acceleration</ng-template>

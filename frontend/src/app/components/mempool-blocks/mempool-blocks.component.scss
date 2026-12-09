@@ -152,6 +152,29 @@
   }
 }
 
+/* ...and shows its transaction count again while the pointer is over it or the keyboard's focus is on it */
+.usual-line {
+  display: none;
+}
+
+.mempool-block:focus-within .accelerated-line {
+  display: none;
+}
+
+.mempool-block:focus-within .usual-line {
+  display: inline;
+}
+
+@media (hover: hover) {
+  .mempool-block:hover .accelerated-line {
+    display: none;
+  }
+
+  .mempool-block:hover .usual-line {
+    display: inline;
+  }
+}
+
 .black-background {
   background-color: var(--active-bg);
   z-index: 100;

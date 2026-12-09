@@ -261,6 +261,29 @@
   background-image: radial-gradient(ellipse closest-side, color-mix(in srgb, var(--mainnet-alt) 21%, transparent), color-mix(in srgb, var(--mainnet-alt) 13%, transparent));
 }
 
+/* ...and shows its fees and transaction count again while the pointer is over it or the keyboard's focus is on it */
+.usual-line {
+  display: none;
+}
+
+.bitcoin-block:focus-within .accelerated-line {
+  display: none;
+}
+
+.bitcoin-block:focus-within .usual-line {
+  display: inline;
+}
+
+@media (hover: hover) {
+  .bitcoin-block:hover .accelerated-line {
+    display: none;
+  }
+
+  .bitcoin-block:hover .usual-line {
+    display: inline;
+  }
+}
+
 .time-ltr {
   .bitcoin-block {
     transform: scaleX(-1);
