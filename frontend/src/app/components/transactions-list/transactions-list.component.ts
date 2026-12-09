@@ -19,7 +19,7 @@ import { ADDRESS_SIMILARITY_THRESHOLD, AddressMatch, AddressSimilarity, AddressT
 import { getSigLabel, processInputSignatures, Sighash, SigInfo, SighashLabels, parseTaproot } from '@app/shared/transaction.utils';
 import { ActivatedRoute } from '@angular/router';
 import { SighashFlag } from '@app/shared/transaction.utils';
-import { extractInputWitnessScriptHex, extractLastPushHex, postQuantumLockMarkers, postQuantumScheme, postQuantumUnlockMarkers, pqsbWitnessUnlockMarkers, scriptHash } from '@app/shared/script.utils';
+import { extractInputWitnessScriptHex, extractLastPushHex, postQuantumLockMarkers, postQuantumScheme, postQuantumUnlockMarkers, pqsbParameters, pqsbWitnessUnlockMarkers, scriptHash } from '@app/shared/script.utils';
 
 @Component({
   selector: 'app-transactions-list',
@@ -288,6 +288,9 @@ export class TransactionsListComponent implements OnInit, OnChanges, OnDestroy {
           }
           if (vin.inner_redeemscript_asm && vin.postQuantumRedeemMarkers === undefined) {
             vin.postQuantumRedeemMarkers = postQuantumLockMarkers(extractLastPushHex(vin.scriptsig));
+          }
+          if (vin.prevout && vin.pqsbParameters === undefined) {
+            vin.pqsbParameters = pqsbParameters(vin);
           }
         }
 

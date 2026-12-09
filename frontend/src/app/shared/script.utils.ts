@@ -662,6 +662,17 @@ function isStructuralPqsbOps(bytes: Uint8Array, ops: ParsedScriptOp[]): boolean 
   return push20Count >= PQSB_MIN_PUSH20 && hasCodeSeparator && hasSizeCheck && hasSigVerify;
 }
 
+/** the number of commitments a SegWit PQSB script opens with, or 0 when it opens with fewer than a pool of them */
+function pqsbLeadingCommitments(ops: ParsedScriptOp[]): number {
+  // most PQSB scripts commit to 20-byte hashes; some commit to 32-byte ones
+  const commitmentSize = ops[0]?.data?.length === 32 ? 32 : COMMITMENT_SIZE;
+  let count = 0;
+  while (ops[count]?.data?.length === commitmentSize) {
+    count++;
+  }
+  return count >= PQSB_MIN_PUSH20 ? count : 0;
+}
+
 /** the post-quantum lock scheme a script follows (Binohash family or PQSB), if any */
 export function postQuantumScheme(hex: string | undefined): PostQuantumScheme | undefined {
   if (!hex || hex.length < PQSB_ROUND_LENGTH * 2 || hex.length % 2 !== 0 || hex.startsWith('6a')) {
@@ -906,13 +917,8 @@ export function postQuantumLockMarkers(hex: string | undefined): Record<number, 
 
   if (pqsbRounds.length || structuralPqsb) {
     if (!binohash) {
-      let leadingCommitments = 0;
-      // most PQSB scripts commit to 20-byte hashes; some commit to 32-byte ones
-      const commitmentSize = ops[0]?.data?.length === 32 ? 32 : COMMITMENT_SIZE;
-      while (leadingCommitments < ops.length && ops[leadingCommitments]?.data?.length === commitmentSize) {
-        leadingCommitments++;
-      }
-      if (leadingCommitments >= PQSB_MIN_PUSH20) {
+      const leadingCommitments = pqsbLeadingCommitments(ops);
+      if (leadingCommitments) {
         markers[0] ??= $localize`:@@pq.lock.pqsb-commitments:Commitments (${leadingCommitments}:entryCount: entries)`;
       }
     }
@@ -1346,6 +1352,70 @@ export function pqsbWitnessUnlockMarkers(witness: string[] | undefined): Record<
   });
   markers[scriptIdx] = $localize`:@@pqsb.unlock.witness-script:PQSB witness script`;
   return markers;
+}
+
+export interface PqsbParameter {
+  label: string;
+  value: string;
+}
+
+/** the protocol parameters that a PQSB input's lock script and witness fix, named as Espresso's docs name them */
+export function pqsbParameters(vin: {
+  prevout?: { scriptpubkey?: string; scriptpubkey_type?: string } | null;
+  witness?: string[];
+  scriptsig?: string;
+}): PqsbParameter[] | null {
+  // PQSB needs ECDSA signatures, so a taproot script is never PQSB: skip parsing it (inscriptions can be megabytes)
+  const witnessScript = vin.prevout?.scriptpubkey_type !== 'v1_p2tr' ? extractInputWitnessScriptHex(vin) : undefined;
+  const hex = witnessScript ?? vin.prevout?.scriptpubkey;
+  if (postQuantumScheme(hex) !== 'pqsb') {
+    return null;
+  }
+  const bytes = hexToBytes(hex);
+  const ops = parseScriptOps(bytes);
+  // the list of dummy signatures makes a lock Legacy PQSB, as in postQuantumLockMarkers
+  const legacy = analyzeBinohashOps(bytes, ops);
+  // each length check is on a signature T: one for each position of a SegWit lock, one for each Legacy component
+  const lengths = ops
+    .map((op, i) => isExactOp(op, opcodes.OP_SIZE) && isExactOp(ops[i + 2], opcodes.OP_EQUALVERIFY) ? smallScriptNumber(ops[i + 1], 2) : null)
+    .filter(length => length !== null);
+  const runs: string[] = [];
+  for (let i = 0, j = 0; i < lengths.length; i = j) {
+    while (lengths[j] === lengths[i]) {
+      j++;
+    }
+    runs.push(j - i > 1 ? `${j - i} × ${lengths[i]}` : `${lengths[i]}`);
+  }
+  const inBytes = (size: string | number): string => $localize`:@@pqsb.parameter.bytes:${size}:size: bytes`;
+  const key = (op: ParsedScriptOp | undefined): string | false => op?.data?.length === 33 && bytesToHex(op.data);
+  const rows: [string, string | number | false][] = [
+    [$localize`:@@pqsb.parameter.lock:lock`, legacy ? 'Legacy PQSB' : 'SegWit PQSB'],
+    [legacy ? $localize`:@@pqsb.parameter.components:components` : $localize`:@@pqsb.parameter.positions:positions`, lengths.length],
+    [$localize`:@@pqsb.parameter.lengths-of-t:lengths of T`, inBytes(runs.join(', '))],
+  ];
+  if (legacy) {
+    rows.push(
+      // a component's OP_CHECKMULTISIG takes keys A and B and one dummy key for each entry it opens
+      [$localize`:@@pqsb.parameter.openings:openings`, legacy.checkmultisigIndices.map(i => smallScriptNumber(ops[i - 1], 1) - 2).join(', ')],
+      [
+        legacy.pools.length > 1 ? $localize`:@@pqsb.parameter.table-entries:table entries` : $localize`:@@pqsb.parameter.list-entries:list entries`,
+        legacy.pools.map(pool => pool.dummyCount).join(', '),
+      ],
+      [$localize`:@@pqsb.parameter.cosignature-key:co-signature key`, isExactOp(ops[4], opcodes.OP_CHECKSIGVERIFY) && key(ops[3])],
+    );
+  } else {
+    rows.push(
+      [$localize`:@@pqsb.parameter.commitments:commitments`, pqsbLeadingCommitments(ops)],
+      // a lock with tags over groups joins a group's indices by subtraction; a lock with pins has one tag for each pin
+      [
+        ops.some(op => isExactOp(op, opcodes.OP_SUB)) ? $localize`:@@pqsb.parameter.tags:tags` : $localize`:@@pqsb.parameter.pins:pins`,
+        witnessScript ? vin.witness.slice(1, -1).filter(isPqsbTagItem).length : 0,
+      ],
+      [$localize`:@@pqsb.parameter.ordinary-key:ordinary key`, isExactOp(ops[ops.length - 1], opcodes.OP_CHECKSIG) && key(ops[ops.length - 2])],
+    );
+  }
+  rows.push([$localize`:@@pqsb.parameter.script-size:script size`, inBytes(bytes.length)]);
+  return rows.filter(([, value]) => value).map(([label, value]) => ({ label, value: `${value}` }));
 }
 
 /** labels for the ScriptSig items of a supported post-quantum spend, keyed by ASM instruction index */
