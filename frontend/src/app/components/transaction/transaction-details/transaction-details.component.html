@@ -206,7 +206,11 @@
             <span class="badge badge-accelerated me-1" i18n="transaction.audit.accelerated">Accelerated</span>
           }
           <ng-container *ngFor="let filter of filters;">
-            <span class="badge bg-primary filter-tag me-1"><fa-icon *ngIf="filter.faIcon" [icon]="['fas', filter.faIcon]" [fixedWidth]="true"></fa-icon>{{ filter.label }}</span>
+            @if (filter.key === 'post_quantum' && postQuantumReason) {
+              <a [routerLink]="['/docs/faq' | relativeUrl]" fragment="what-is-a-post-quantum-output" [ngbTooltip]="postQuantumReason" placement="bottom" triggers="hover focus" [attr.aria-description]="postQuantumReason"><span class="badge bg-primary filter-tag me-1"><fa-icon *ngIf="filter.faIcon" [icon]="['fas', filter.faIcon]" [fixedWidth]="true"></fa-icon>{{ filter.label }}</span></a>
+            } @else {
+              <span class="badge bg-primary filter-tag me-1"><fa-icon *ngIf="filter.faIcon" [icon]="['fas', filter.faIcon]" [fixedWidth]="true"></fa-icon>{{ filter.label }}</span>
+            }
           </ng-container>
         </td>
       </tr>
