@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, HostListener, Inject, OnDestroy, On
 import { SeoService } from '@app/services/seo.service';
 import { OpenGraphService } from '@app/services/opengraph.service';
 import { WebsocketService } from '@app/services/websocket.service';
-import type { AcceleratedBlock, AcceleratedBlocks, Acceleration, BlockExtended } from '@interfaces/node-api.interface';
+import type { AcceleratedBlock, Acceleration, BlockExtended } from '@interfaces/node-api.interface';
 import { StateService } from '@app/services/state.service';
 import { Observable, Subscription, catchError, combineLatest, debounceTime, distinctUntilChanged, filter, map, merge, of, share, switchMap, tap } from 'rxjs';
 import { Color } from '@components/block-overview-graph/sprite-types';
@@ -21,11 +21,11 @@ const contrastColors = contrastMempoolFeeColors.map(hex => hexToColor(hex.slice(
 
 const MINED_ACCELERATIONS = 50; // how many of the newest mined accelerations the dashboard asks for
 
-// The accelerations of each block the history covers, by height. As on the transaction page, one counts only when the
-// block's pool was among those accelerating it. Fewer rows than were asked for are the whole history. A full page,
-// whose rows come newest request first, may hold only some of the blocks its last few rows name, since requests made
-// together can be mined a block or two apart, and says nothing of the blocks before: it covers those above them.
-function groupAccelerationsByBlock(accelerations: Acceleration[]): AcceleratedBlocks {
+// The mined blocks that hold accelerations, by height. As on the transaction page, an acceleration counts only when
+// the block's pool was among those accelerating it. Fewer rows than were asked for are the whole history. A full
+// page, whose rows come newest request first, may hold only some of the blocks its last few rows name, since requests
+// made together can be mined a block or two apart: those blocks are left out, not shown with part of their figures.
+function groupAccelerationsByBlock(accelerations: Acceleration[]): Record<number, AcceleratedBlock> {
   const from = accelerations.length < MINED_ACCELERATIONS ? 0 : Math.max(...accelerations.slice(-3).map((acceleration) => acceleration.blockHeight)) + 1;
   const blocks: Record<number, AcceleratedBlock> = {};
   for (const acceleration of accelerations) {
@@ -35,7 +35,7 @@ function groupAccelerationsByBlock(accelerations: Acceleration[]): AcceleratedBl
       block.bidBoost += acceleration.boostCost ?? acceleration.bidBoost;
     }
   }
-  return { from, blocks };
+  return blocks;
 }
 
 interface AccelerationBlock extends BlockExtended {
@@ -117,6 +117,10 @@ export class AcceleratorDashboardComponent implements OnInit, OnDestroy {
       }),
       share(),
     );
+
+    // every block starts dimmed, so that none dims a moment after it is drawn: those with accelerations are lit as the answers come
+    this.stateService.acceleratedBlocks$.next({});
+    this.stateService.acceleratedMempoolBlocks$.next({});
 
     this.minedAccelerations$ = merge(
       this.stateService.chainTip$.pipe(distinctUntilChanged()),
