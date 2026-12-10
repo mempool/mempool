@@ -9,6 +9,7 @@ import CoinbaseApi from './price-feeds/coinbase-api';
 import GeminiApi from './price-feeds/gemini-api';
 import KrakenApi from './price-feeds/kraken-api';
 import FreeCurrencyApi from './price-feeds/free-currency-api';
+import mempoolServicesApi from './price-feeds/mempool-services-api';
 
 export interface PriceFeed {
   name: string;
@@ -147,6 +148,12 @@ class PriceUpdater {
     }
     this.running = true;
 
+    if (config.MEMPOOL_SERVICES.FIAT_PRICES) {
+      await this.$runFromServices();
+      this.running = false;
+      return;
+    }
+
     if ((Math.round(new Date().getTime() / 1000) - this.lastHistoricalRun) > 3600 * 24) {
       // Once a day, look for missing prices (could happen due to network connectivity issues)
       this.historyInserted = false;
@@ -183,6 +190,32 @@ class PriceUpdater {
     }
 
     this.running = false;
+  }
+
+  /** @asyncSafe */
+  private async $runFromServices(): Promise<void> {
+    try {
+      await this.$updatePrice();
+      if (config.DATABASE.ENABLED === true) {
+        this.historyInserted = await mempoolServicesApi.$syncPrices();
+      }
+    } catch (e: any) {
+      logger.err(`Cannot update BTC prices from Mempool Services. Reason: ${e instanceof Error ? e.message : e}`, logger.tags.mining);
+    }
+  }
+
+  /** @asyncSafe */
+  private async $setLatestPricesFromServices(): Promise<boolean> {
+    try {
+      const latest = await mempoolServicesApi.$fetchLatestPrices();
+      for (const currency of this.currencies.concat(this.newCurrencies)) {
+        this.setLatestPrice(currency, latest[currency]);
+      }
+      return true;
+    } catch (e) {
+      logger.warn(`Cannot get the latest BTC prices from Mempool Services, using the exchanges. Reason: ${e instanceof Error ? e.message : e}`, logger.tags.mining);
+      return false;
+    }
   }
 
   private setLatestPrice(currency, price): void {
@@ -236,6 +269,39 @@ class PriceUpdater {
       return;
     }
 
+    if (!config.MEMPOOL_SERVICES.FIAT_PRICES || !await this.$setLatestPricesFromServices()) {
+      await this.$setLatestPricesFromFeeds();
+    }
+
+    if (config.DATABASE.ENABLED === true && this.cyclePosition === 0) {
+      // Save everything in db
+      try {
+        const now = Math.floor(new Date().getTime() / 1000);
+        await PricesRepository.$savePrices(now - now % 3600, this.latestPrices);
+      } catch (e) {
+        logger.err(`Cannot save latest prices into db. The next historical backfill will fill this hour. Reason: ${(e instanceof Error ? e.message : e)}`);
+      }
+    }
+
+    this.latestPrices.time = Math.round(new Date().getTime() / 1000);
+
+    if (!forceUpdate) {
+      this.cyclePosition++;
+    }
+
+    if (this.latestPrices.USD === -1) {
+      logger.warn(`No BTC price available, falling back to latest known price: ${JSON.stringify(this.latestGoodPrices)}`);
+    } else {
+      logger.info(`Latest BTC fiat averaged price: ${JSON.stringify(this.latestGoodPrices)}`);
+    }
+
+    if (this.ratesChangedCallback && this.latestGoodPrices.USD > 0) {
+      this.ratesChangedCallback(this.latestGoodPrices);
+    }
+  }
+
+  /** @asyncSafe */
+  private async $setLatestPricesFromFeeds(): Promise<void> {
     for (const currency of this.currencies) {
       let prices: number[] = [];
 
@@ -272,32 +338,6 @@ class PriceUpdater {
           this.setLatestPrice(conversionCurrency, Math.round(this.latestPrices.USD * this.latestConversionsRatesFromFeed[conversionCurrency]));
         }
       }
-    }
-
-    if (config.DATABASE.ENABLED === true && this.cyclePosition === 0) {
-      // Save everything in db
-      try {
-        const now = Math.floor(new Date().getTime() / 1000);
-        await PricesRepository.$savePrices(now - now % 3600, this.latestPrices);
-      } catch (e) {
-        logger.err(`Cannot save latest prices into db. The next historical backfill will fill this hour. Reason: ${(e instanceof Error ? e.message : e)}`);
-      }
-    }
-
-    this.latestPrices.time = Math.round(new Date().getTime() / 1000);
-
-    if (!forceUpdate) {
-      this.cyclePosition++;
-    }
-
-    if (this.latestPrices.USD === -1) {
-      logger.warn(`No BTC price available, falling back to latest known price: ${JSON.stringify(this.latestGoodPrices)}`);
-    } else {
-      logger.info(`Latest BTC fiat averaged price: ${JSON.stringify(this.latestGoodPrices)}`);
-    }
-
-    if (this.ratesChangedCallback && this.latestGoodPrices.USD > 0) {
-      this.ratesChangedCallback(this.latestGoodPrices);
     }
   }
 
