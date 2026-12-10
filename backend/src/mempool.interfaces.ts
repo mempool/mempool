@@ -301,6 +301,7 @@ export interface BlockExtension {
   coinbaseSignature: string | null;
   coinbaseSignatureAscii: string | null;
   coinbaseBip54: boolean | null;
+  sv2: boolean;
   virtualSize: number;
   avgTxSize: number;
   totalInputs: number;

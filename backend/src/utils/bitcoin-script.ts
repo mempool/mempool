@@ -544,3 +544,34 @@ export function parseDMNDTemplateCreator(coinbaseRaw: string): string[] {
     return [];
   }
 }
+
+/** Detects the Stratum V2 tag `Sv2/pool_tag/miner_tag/` (tags may be empty) right after the block height */
+export function isSv2Coinbase(coinbaseRaw: string): boolean {
+  if (!coinbaseRaw || coinbaseRaw.length % 2 !== 0 || !/^[0-9a-fA-F]+$/.test(coinbaseRaw)) {
+    return false;
+  }
+  const bytes = Buffer.from(coinbaseRaw, 'hex');
+  // read only the tag's own bytes, so a later push or the extranonce can't supply its separators
+  let start = 1 + bytes[0] + 1;
+  let end: number;
+  const lead = bytes[start - 1];
+  if (lead === 0x00) {
+    // DMND puts the tag after a 0x00 delimiter and ends it with another
+    const delimiter = bytes.indexOf(0x00, start);
+    if (delimiter === -1) {
+      return false;
+    }
+    end = delimiter;
+  } else if (lead >= 0x01 && lead <= 0x4b) {
+    end = start + lead;
+  } else if (lead === 0x4c) {
+    start += 1;
+    end = start + bytes[start - 1];
+  } else {
+    return false;
+  }
+  if (end > bytes.length) {
+    return false;
+  }
+  return /^Sv2\/[^/]*\/[^/]*\//.test(bytes.subarray(start, end).toString('latin1'));
+}

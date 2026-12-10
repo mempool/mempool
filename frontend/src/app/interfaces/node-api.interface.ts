@@ -216,6 +216,7 @@ export interface BlockExtension {
   reward?: number;
   coinbaseRaw?: string;
   coinbaseBip54?: boolean | null;
+  sv2?: boolean;
   matchRate?: number;
   expectedFees?: number;
   expectedWeight?: number;

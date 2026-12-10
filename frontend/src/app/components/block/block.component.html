@@ -212,13 +212,18 @@
         </span>
         </td>
       </tr>
-      @if (network !== 'liquid' && network !== 'liquidtestnet' && block.extras.coinbaseBip54) {
+      @if (network !== 'liquid' && network !== 'liquidtestnet' && (block.extras.coinbaseBip54 || block.extras.sv2)) {
         <tr>
           <td i18n="transaction.features|Transaction features">Features</td>
           <td>
-            <span class="badge bg-success" i18n="block.bip54" i18n-ngbTooltip="bip54-tooltip" ngbTooltip="Coinbase is forward-compatible with BIP-54 (nLockTime = height − 1, nSequence ≠ 0xffffffff)." placement="bottom">
-              BIP-54 coinbase
-            </span>
+            @if (block.extras.coinbaseBip54) {
+              <span class="badge bg-success me-1" i18n="block.bip54" i18n-ngbTooltip="bip54-tooltip" ngbTooltip="Coinbase is forward-compatible with BIP-54 (nLockTime = height − 1, nSequence ≠ 0xffffffff)." placement="bottom">
+                BIP-54 coinbase
+              </span>
+            }
+            @if (block.extras.sv2) {
+              <span class="badge bg-success" i18n="block.sv2" i18n-ngbTooltip="block.sv2-tooltip" ngbTooltip="Coinbase signals Stratum V2" placement="bottom">Sv2</span>
+            }
           </td>
         </tr>
       }
