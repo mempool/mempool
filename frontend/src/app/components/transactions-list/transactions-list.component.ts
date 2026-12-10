@@ -19,7 +19,7 @@ import { ADDRESS_SIMILARITY_THRESHOLD, AddressMatch, AddressSimilarity, AddressT
 import { getSigLabel, processInputSignatures, Sighash, SigInfo, SighashLabels, parseTaproot } from '@app/shared/transaction.utils';
 import { ActivatedRoute } from '@angular/router';
 import { SighashFlag } from '@app/shared/transaction.utils';
-import { extractInputWitnessScriptHex, extractLastPushHex, postQuantumLockMarkers, postQuantumScheme, postQuantumUnlockMarkers, pqsbWitnessUnlockMarkers, scriptHash } from '@app/shared/script.utils';
+import { extractInputWitnessScriptHex, extractLastPushHex, postQuantumLockMarkers, postQuantumScheme, postQuantumUnlockMarkers, pqsbParameters, pqsbWitnessUnlockMarkers, scriptHash } from '@app/shared/script.utils';
 
 @Component({
   selector: 'app-transactions-list',
@@ -279,13 +279,16 @@ export class TransactionsListComponent implements OnInit, OnChanges, OnDestroy {
             const witnessScriptHex = extractInputWitnessScriptHex(vin);
             vin.postQuantumWitnessMarkers = postQuantumLockMarkers(witnessScriptHex);
             if (vin.postQuantumWitnessUnlockMarkers === undefined) {
-              vin.postQuantumWitnessUnlockMarkers = postQuantumScheme(witnessScriptHex) === 'pqsb'
+              vin.postQuantumWitnessUnlockMarkers = vin.postQuantumWitnessMarkers && postQuantumScheme(witnessScriptHex) === 'pqsb'
                 ? pqsbWitnessUnlockMarkers(vin.witness)
                 : null;
             }
           }
           if (vin.inner_redeemscript_asm && vin.postQuantumRedeemMarkers === undefined) {
             vin.postQuantumRedeemMarkers = postQuantumLockMarkers(extractLastPushHex(vin.scriptsig));
+          }
+          if (vin.prevout && vin.pqsbParameters === undefined) {
+            vin.pqsbParameters = pqsbParameters(vin);
           }
         }
 
@@ -307,7 +310,11 @@ export class TransactionsListComponent implements OnInit, OnChanges, OnDestroy {
           // process signature data
           if (tx.vin.length && !tx.vin[0].is_coinbase) {
             const allSigs = tx.vin.map(vin => processInputSignatures(vin));
-            tx['_sigs'] = allSigs.map(sigs => sigs.filter(sig => !sig.pqPuzzle));
+            // show only the owner's signatures; an input signed only by puzzle signatures shows one of them
+            tx['_sigs'] = allSigs.map(sigs => {
+              const ownerSigs = sigs.filter(sig => !sig.pqPuzzle);
+              return ownerSigs.length ? ownerSigs : sigs.slice(0, 1);
+            });
             tx['_sigmap'] = allSigs.reduce((map, sigs, vindex) => {
               sigs.forEach(sig => {
                 map[sig.signature] = { sig, vindex };
@@ -697,7 +704,8 @@ export class TransactionsListComponent implements OnInit, OnChanges, OnDestroy {
   }
 
   sigIsInteresting(sig: SigInfo): boolean {
-    return sig.sighash !== SighashFlag.DEFAULT && sig.sighash !== SighashFlag.ALL;
+    // a puzzle signature is only displayed for an input with no owner signature, so the column must show it
+    return !!sig.pqPuzzle || (sig.sighash !== SighashFlag.DEFAULT && sig.sighash !== SighashFlag.ALL);
   }
 
   shouldShowSignatures(tx): boolean {

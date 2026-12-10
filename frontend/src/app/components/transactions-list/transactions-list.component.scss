@@ -416,6 +416,19 @@ h2 {
 	}
 }
 
+// on a phone the nested table is about 160px wide: put each value under its label
+.control-block-info.pqsb-parameters tr td {
+	@media (max-width: 480px) {
+		display: block;
+		width: 100%;
+
+		&:first-child {
+			color: var(--transparent-fg);
+			padding-bottom: 0;
+		}
+	}
+}
+
 .accelerate {
 	background-color: var(--tertiary);
 	margin-left: 5px;

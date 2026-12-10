@@ -1,7 +1,7 @@
 import { Price } from '@app/services/price.service';
 import { IChannel } from '@interfaces/node-api.interface';
 import { ParsedTaproot } from '../shared/transaction.utils';
-import { PostQuantumScheme } from '../shared/script.utils';
+import { PostQuantumScheme, PqsbParameter } from '../shared/script.utils';
 
 export interface Transaction {
   txid: string;
@@ -85,6 +85,7 @@ export interface Vin {
   postQuantumWitnessUnlockMarkers?: Record<number, string> | null;
   postQuantumWitnessMarkers?: Record<number, string> | null;
   postQuantumRedeemMarkers?: Record<number, string> | null;
+  pqsbParameters?: PqsbParameter[] | null;
   // temporary field for extracted raw simplicity scripts
   inner_simplicityscript?: string;
   // parsed taproot info

@@ -68,12 +68,13 @@
                           @if (idx < 7) {
                             <span
                               class="sig sig-key sighash-{{sig.sighash}}"
+                              [class.sig-puzzle]="sig.pqPuzzle"
                               (mouseenter)="showSigInfo(i, vindex, sig)"
                               (mouseleave)="hideSigInfo()"
-                              [ngbTooltip]="sighashLabels[sig.sighash]"
+                              [ngbTooltip]="getSigLabel(sig)"
                               [class.hovered]="selectedSig && selectedSig.txIndex === i && selectedSig.vindex === vindex && selectedSig.sig === sig"
                             >
-                              <fa-icon [icon]="['fas', 'key']" [fixedWidth]="true"></fa-icon>
+                              <fa-icon [icon]="['fas', sig.pqPuzzle ? 'atom' : 'key']" [fixedWidth]="true"></fa-icon>
                             </span>
                           }
                         }
@@ -296,6 +297,22 @@
                           </td>
                         }
                       </tr>
+                      @if (vin.pqsbParameters) {
+                        <tr>
+                          <td i18n="transactions-list.pqsb-spend">PQSB spend</td>
+                          <td style="text-align: left; padding: 0px;">
+                            <table class="table table-borderless control-block-info pqsb-parameters">
+                              <tr></tr>
+                              @for (parameter of vin.pqsbParameters; track parameter.label) {
+                                <tr>
+                                  <td>{{ parameter.label }}</td>
+                                  <td>{{ parameter.value }}</td>
+                                </tr>
+                              }
+                            </table>
+                          </td>
+                        </tr>
+                      }
                       <tr>
                         <td i18n="transactions-list.nsequence">nSequence</td>
                         <td style="text-align: left;">{{ formatHex(vin.sequence) }}</td>
