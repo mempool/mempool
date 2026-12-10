@@ -743,8 +743,9 @@ class BitcoinRoutes {
       }
       res.json(transactions);
     } catch (e) {
-      loadingIndicators.setProgress('blocktxs-' + req.params.hash, 100);
       handleError(req, res, 500, 'Failed to get block transactions');
+    } finally {
+      loadingIndicators.setProgress('blocktxs-' + req.params.hash, 100);
     }
   }
 
