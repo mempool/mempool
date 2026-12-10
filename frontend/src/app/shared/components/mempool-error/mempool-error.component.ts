@@ -34,6 +34,7 @@ export const MempoolErrors = {
   'faucet_above_maximum': `Requested amount is too high`,
   'payment_method_not_allowed': `You are not allowed to use this payment method`,
   'payment_method_not_allowed_out_of_bound': `You are not allowed to use this payment method with this amount`,
+  'payment_already_processed': `Another request is processing or has already processed this payment. Please check your balance before paying again.`,
   'invalid_credentials': `Invalid credentials`,
   'forbidden': `You are not allowed to do this.`,
   'unable_to_generate_unique_partner_code': `Unable to generate new partner code`
