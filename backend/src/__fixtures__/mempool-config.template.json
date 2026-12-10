@@ -146,7 +146,8 @@
   },
   "MEMPOOL_SERVICES": {
     "API": "",
-    "ACCELERATIONS": false
+    "ACCELERATIONS": false,
+    "FIAT_PRICES": false
   },
   "REDIS": {
     "ENABLED": false,
