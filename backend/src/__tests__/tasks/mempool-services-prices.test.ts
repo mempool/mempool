@@ -1,14 +1,13 @@
 import config from '../../config';
 import PricesRepository from '../../repositories/PricesRepository';
-import { query } from '../../replication/replicator';
 import mempoolServicesApi from '../../tasks/price-feeds/mempool-services-api';
 import priceUpdater from '../../tasks/price-updater';
+import { query } from '../../utils/axios-query';
 
-jest.mock('../../replication/replicator', () => ({ query: jest.fn() }));
-jest.mock('../../utils/axios-query', () => ({ query: jest.fn().mockResolvedValue(undefined) }));
+jest.mock('../../utils/axios-query', () => ({ query: jest.fn() }));
 jest.mock('../../repositories/PricesRepository', () => ({
   __esModule: true,
-  MAX_PRICES: { USD: 100000000, EUR: 100000000, GBP: 100000000, CAD: 100000000, CHF: 100000000, AUD: 100000000, JPY: 10000000000 },
+  MAX_PRICES: { USD: 100000000, EUR: 100000000, GBP: 100000000, CAD: 100000000, CHF: 100000000, AUD: 100000000, JPY: 10000000000, BGN: 1000000000, BRL: 1000000000 },
   MAIN_CURRENCIES: ['USD', 'EUR', 'GBP', 'CAD', 'CHF', 'AUD', 'JPY'],
   ADDITIONAL_CURRENCIES: ['BGN', 'BRL'],
   default: {
@@ -38,6 +37,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   config.MEMPOOL_SERVICES.FIAT_PRICES = true;
   config.DATABASE.ENABLED = true;
+  (priceUpdater as any).lastServicesSync = 0;
 });
 
 afterAll(() => {
@@ -64,7 +64,10 @@ describe('Copy of the fiat prices from Mempool Services', () => {
 
   test('stores -1 for an empty value and takes the other currencies from USD and the rates of the day, rounded to two decimals', async () => {
     storedRevision.mockResolvedValue(5);
-    mockQuery.mockResolvedValueOnce(servicesPage(6, false, [servicesPrice(HOUR, { USD: 48698.37, JPY: null }),servicesPrice(HOUR + 3600, { rates_time: null })]));
+    mockQuery.mockResolvedValueOnce(servicesPage(6, false, [
+      servicesPrice(HOUR, { USD: 48698.37, JPY: null }),
+      servicesPrice(HOUR + 3600, { rates_time: null }),
+    ]));
 
     await mempoolServicesApi.$syncPrices();
 
@@ -120,7 +123,175 @@ describe('Copy of the fiat prices from Mempool Services', () => {
   });
 });
 
+describe('Copy of the fiat prices from Mempool Services, edge cases', () => {
+  test('stops paging when more is true but the revision does not advance', async () => {
+    storedRevision.mockResolvedValue(5);
+    mockQuery.mockResolvedValue(servicesPage(5, true, []));
+
+    expect(await mempoolServicesApi.$syncPrices()).toBe(true);
+
+    expect(mockQuery).toHaveBeenCalledTimes(1);
+    expect(PricesRepository.$setServicesRevision).not.toHaveBeenCalled();
+  });
+
+  test('rejects a page without a prices array', async () => {
+    storedRevision.mockResolvedValue(5);
+    mockQuery.mockResolvedValueOnce({ revision: 6, more: false, rates: [] });
+
+    expect(await mempoolServicesApi.$syncPrices()).toBe(true);
+
+    expect(PricesRepository.$saveServicesPrices).not.toHaveBeenCalled();
+    expect(PricesRepository.$setServicesRevision).not.toHaveBeenCalled();
+  });
+
+  test('rejects a page whose revision is not an integer', async () => {
+    storedRevision.mockResolvedValue(5);
+    mockQuery.mockResolvedValueOnce(servicesPage(5.5, false, [servicesPrice(HOUR)]));
+
+    expect(await mempoolServicesApi.$syncPrices()).toBe(true);
+
+    expect(PricesRepository.$saveServicesPrices).not.toHaveBeenCalled();
+  });
+
+  test('does not delete anything when a copy from the start returns no rows', async () => {
+    storedRevision.mockResolvedValue(0);
+    mockQuery.mockResolvedValueOnce(servicesPage(0, false, []));
+
+    expect(await mempoolServicesApi.$syncPrices()).toBe(false);
+
+    expect(PricesRepository.$deletePricesMissingFrom).not.toHaveBeenCalled();
+    expect(PricesRepository.$setServicesRevision).not.toHaveBeenCalled();
+  });
+
+  test('gives up after 200 pages and saves no revision', async () => {
+    storedRevision.mockResolvedValue(5);
+    let revision = 5;
+    mockQuery.mockImplementation(async () => servicesPage(++revision, true, []));
+
+    expect(await mempoolServicesApi.$syncPrices()).toBe(true);
+
+    expect(mockQuery).toHaveBeenCalledTimes(200);
+    expect(PricesRepository.$setServicesRevision).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    ['in the future', Math.floor(Date.now() / 1000) + 7200],
+    ['before 2009', 0],
+    ['not a whole number', HOUR + 0.5],
+    ['not a number', '1796781600'],
+  ])('saves nothing of a page with a time %s', async (_name, time) => {
+    storedRevision.mockResolvedValue(5);
+    mockQuery.mockResolvedValueOnce(servicesPage(6, false, [servicesPrice(HOUR), servicesPrice(time as number)]));
+
+    expect(await mempoolServicesApi.$syncPrices()).toBe(true);
+
+    expect(PricesRepository.$saveServicesPrices).not.toHaveBeenCalled();
+    expect(PricesRepository.$setServicesRevision).not.toHaveBeenCalled();
+  });
+
+  test('stores -1 for a value that is not a positive number within the limit, and takes nothing from a USD like that', async () => {
+    storedRevision.mockResolvedValue(5);
+    mockQuery.mockResolvedValueOnce(servicesPage(6, false, [
+      servicesPrice(HOUR, { EUR: 'abc' as unknown as number, GBP: -5, CAD: 0, CHF: 100000001, AUD: NaN }),
+      { time: HOUR + 3600, rates_time: DAY, EUR: 46000 },
+    ]));
+
+    await mempoolServicesApi.$syncPrices();
+
+    expect((PricesRepository.$saveServicesPrices as jest.Mock).mock.calls[0][0]).toEqual([
+      { time: HOUR, USD: 50000, EUR: -1, GBP: -1, CAD: -1, CHF: -1, AUD: -1, JPY: 7500000, BGN: 91665.35, BRL: -1 },
+      { time: HOUR + 3600, USD: -1, EUR: 46000, GBP: -1, CAD: -1, CHF: -1, AUD: -1, JPY: -1, BGN: -1, BRL: -1 },
+    ]);
+  });
+
+  test('returns false when the stored revision cannot be read', async () => {
+    storedRevision.mockRejectedValue(new Error('db down'));
+
+    expect(await mempoolServicesApi.$syncPrices()).toBe(false);
+
+    expect(mockQuery).not.toHaveBeenCalled();
+  });
+});
+
+describe('Latest fiat prices from Mempool Services', () => {
+  test('rounds to whole numbers and uses -1 for missing, zero, negative and non numeric currencies', async () => {
+    mockQuery.mockResolvedValueOnce({ time: HOUR, USD: 48698.5, EUR: '44777.4', GBP: 0, CAD: -5, CHF: 'abc', AUD: null, BGN: 1.4 });
+
+    expect(await mempoolServicesApi.$fetchLatestPrices()).toEqual({
+      time: HOUR, USD: 48699, EUR: 44777, GBP: -1, CAD: -1, CHF: -1, AUD: -1, JPY: -1, BGN: 1, BRL: -1,
+    });
+    expect(mockQuery).toHaveBeenCalledWith(`${config.MEMPOOL_SERVICES.API}/fiat-prices/latest`, true);
+  });
+
+  test.each([
+    ['USD is missing', { time: HOUR, EUR: 46000 }],
+    ['USD is zero', { time: HOUR, USD: 0, EUR: 46000 }],
+    ['USD is negative', { time: HOUR, USD: -1 }],
+    ['USD is not numeric', { time: HOUR, USD: 'abc' }],
+    ['USD is null', { time: HOUR, USD: null }],
+  ])('throws when %s', async (_name, latest) => {
+    mockQuery.mockResolvedValueOnce(latest);
+
+    await expect(mempoolServicesApi.$fetchLatestPrices()).rejects.toThrow('The latest price has no USD value');
+  });
+});
+
 describe('Price updater with the fiat prices of Mempool Services', () => {
+  test('does not copy the history when the database is disabled', async () => {
+    config.DATABASE.ENABLED = false;
+    (priceUpdater as any).cyclePosition = 0;
+    mockQuery.mockResolvedValue({ time: HOUR, USD: 48698 });
+    const sync = jest.spyOn(mempoolServicesApi, '$syncPrices').mockResolvedValue(true);
+
+    await priceUpdater.$run();
+
+    expect(sync).not.toHaveBeenCalled();
+    expect(PricesRepository.$savePrices).not.toHaveBeenCalled();
+    expect(priceUpdater.getLatestPrices()).toMatchObject({ USD: 48698 });
+    sync.mockRestore();
+  });
+
+  test('still runs the local backfill and never asks Mempool Services when the setting is off', async () => {
+    config.MEMPOOL_SERVICES.FIAT_PRICES = false;
+    priceUpdater.historyInserted = false;
+    jest.spyOn(priceUpdater as any, '$updatePrice').mockResolvedValue(undefined);
+    const localBackfill = jest.spyOn(priceUpdater as any, '$insertHistoricalPrices').mockResolvedValue(undefined);
+    const sync = jest.spyOn(mempoolServicesApi, '$syncPrices');
+
+    await priceUpdater.$run();
+
+    expect(localBackfill).toHaveBeenCalledTimes(1);
+    expect(sync).not.toHaveBeenCalled();
+    expect(mockQuery).not.toHaveBeenCalled();
+    sync.mockRestore();
+    (priceUpdater as any).$updatePrice.mockRestore();
+  });
+
+  test('copies the history once per update period, also after a failed copy', async () => {
+    jest.spyOn(priceUpdater as any, '$updatePrice').mockResolvedValue(undefined);
+    const sync = jest.spyOn(mempoolServicesApi, '$syncPrices').mockResolvedValue(false);
+
+    await priceUpdater.$run();
+    await priceUpdater.$run();
+    (priceUpdater as any).lastServicesSync -= (priceUpdater as any).timeBetweenUpdatesMs;
+    await priceUpdater.$run();
+
+    expect(sync).toHaveBeenCalledTimes(2);
+    sync.mockRestore();
+    (priceUpdater as any).$updatePrice.mockRestore();
+  });
+
+  test('does not save the current hour itself, the copy brings it', async () => {
+    (priceUpdater as any).cyclePosition = 0;
+    mockQuery.mockResolvedValue({ time: HOUR, USD: 48698 });
+    const sync = jest.spyOn(mempoolServicesApi, '$syncPrices').mockResolvedValue(true);
+
+    await priceUpdater.$run();
+
+    expect(PricesRepository.$savePrices).not.toHaveBeenCalled();
+    sync.mockRestore();
+  });
+
   test('takes the latest prices from Mempool Services, rounded, and copies the history instead of the local backfill', async () => {
     storedRevision.mockResolvedValue(9);
     mockQuery.mockImplementation(async (url: string) => url.endsWith('/latest')
