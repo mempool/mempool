@@ -49,8 +49,9 @@ class LightningStatsImporter {
         if (!socket.network?.length && !socket.addr?.length) {
           continue;
         }
+        const host = socket.addr.replace(/:\d+$/, '').replace(/^\[(.*)\]$/, '$1');
         hasOnion = hasOnion || ['torv2', 'torv3'].includes(socket.network) || socket.addr.indexOf('onion') !== -1 || socket.addr.indexOf('torv2') !== -1 || socket.addr.indexOf('torv3') !== -1;
-        hasClearnet = hasClearnet || ['ipv4', 'ipv6'].includes(socket.network) || [4, 6].includes(isIP(socket.addr.split(':')[0])) || socket.addr.indexOf('ipv4') !== -1 || socket.addr.indexOf('ipv6') !== -1;;
+        hasClearnet = hasClearnet || ['ipv4', 'ipv6'].includes(socket.network) || [4, 6].includes(isIP(host)) || socket.addr.indexOf('ipv4') !== -1 || socket.addr.indexOf('ipv6') !== -1;
       }
       if (hasOnion && hasClearnet) {
         clearnetTorNodes++;

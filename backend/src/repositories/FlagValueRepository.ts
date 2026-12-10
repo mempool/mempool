@@ -17,6 +17,8 @@ export const INTERVAL_PRESETS = {
   'all': {retentionSpan: -1, bucketSizes: [1008, 4032]},
 };
 
+export const TARGET_FLAG_VALUES_VERSION = 1;
+
 export interface DataPerFlag {
   txCount: number;
   vSizeTotal: number;
@@ -40,24 +42,27 @@ class FlagValuesRepository {
   }
 
   /**
-   * Get the set of bucket that area already indexed between heights by bucketSize
+   * Get the version (min version across rows) of buckets already indexed between heights by bucketSize
    *
    * @asyncSafe */
-  public async $getIndexedStartHeights(bucketSize: number, startHeight: number, latestHeight: number): Promise<number[]> {
+  public async $getIndexedStartHeights(bucketSize: number, startHeight: number, latestHeight: number): Promise<Map<number, number>> {
+    const versions = new Map<number, number>();
     try {
       const [rows]: any[] = await DB.query(
-        `SELECT DISTINCT start_height FROM flag_values WHERE bucket_size = ? AND start_height <= ? AND start_height >= ?`,
+        `SELECT start_height, MIN(version) as version FROM flag_values WHERE bucket_size = ? AND start_height <= ? AND start_height >= ? GROUP BY start_height`,
         [bucketSize.toString(), startHeight, latestHeight]
       );
-      return rows.map(row => row.start_height);
+      for (const row of rows) {
+        versions.set(Number(row.start_height), Number(row.version));
+      }
     } catch (e) {
       logger.err(`Cannot get indexed start heights from flag_values. Reason: ` + (e instanceof Error ? e.message : e));
     }
-    return [];
+    return versions;
   }
 
-  public async $saveBatchFlagValues(bucketSize: number, startHeight: number, dataPerFlag: Record<string, DataPerFlag>, avgTimestamp: number): Promise<void> {
-    const { query, params } = this.getInsertQueryAndParams(bucketSize, startHeight, dataPerFlag, avgTimestamp);
+  public async $saveBatchFlagValues(bucketSize: number, startHeight: number, dataPerFlag: Record<string, DataPerFlag>, avgTimestamp: number, version: number = TARGET_FLAG_VALUES_VERSION): Promise<void> {
+    const { query, params } = this.getInsertQueryAndParams(bucketSize, startHeight, dataPerFlag, avgTimestamp, version);
     try {
       await DB.query(query, [params]);
     } catch (e) {
@@ -165,8 +170,8 @@ class FlagValuesRepository {
   }
 
   /** @asyncUnsafe */
-  public async $updateFlagValues(bucketSize: number, startHeight: number, dataPerFlag: Record<string, DataPerFlag>, avgTimestamp: number): Promise<void> {
-    const { query, params } = this.getInsertQueryAndParams(bucketSize, startHeight, dataPerFlag, avgTimestamp);
+  public async $updateFlagValues(bucketSize: number, startHeight: number, dataPerFlag: Record<string, DataPerFlag>, avgTimestamp: number, version: number = TARGET_FLAG_VALUES_VERSION): Promise<void> {
+    const { query, params } = this.getInsertQueryAndParams(bucketSize, startHeight, dataPerFlag, avgTimestamp, version);
     try {
       await DB.$atomicQuery([
         {
@@ -184,18 +189,19 @@ class FlagValuesRepository {
     }
   }
 
-  private getInsertQueryAndParams(bucketSize: number, startHeight: number, dataPerFlag: Record<string, DataPerFlag>, avgTimestamp: number): {query: string, params: any[]} {
-    const query = `INSERT INTO flag_values (bucket_size, start_height, avg_timestamp, flag_value, tx_count, vsize_total) 
+  private getInsertQueryAndParams(bucketSize: number, startHeight: number, dataPerFlag: Record<string, DataPerFlag>, avgTimestamp: number, version: number = TARGET_FLAG_VALUES_VERSION): {query: string, params: any[]} {
+    const query = `INSERT INTO flag_values (bucket_size, start_height, avg_timestamp, flag_value, tx_count, vsize_total, version) 
                   VALUES ?
                   ON DUPLICATE KEY UPDATE
                   avg_timestamp = VALUES(avg_timestamp),
                   tx_count = VALUES(tx_count),
-                  vsize_total = VALUES(vsize_total)`;
+                  vsize_total = VALUES(vsize_total),
+                  version = VALUES(version)`;
     const params: any[] = [];
     const distinctFlags = Object.keys(dataPerFlag);
     const avgDate = new Date(Math.round(avgTimestamp) * 1000);
     for (const flag of distinctFlags) {
-      params.push([bucketSize.toString(), startHeight, avgDate, BigInt(flag), dataPerFlag[flag].txCount, dataPerFlag[flag].vSizeTotal]);
+      params.push([bucketSize.toString(), startHeight, avgDate, BigInt(flag), dataPerFlag[flag].txCount, dataPerFlag[flag].vSizeTotal, version]);
     }
     return { query, params };
   }

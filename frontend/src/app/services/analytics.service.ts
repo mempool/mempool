@@ -10,7 +10,11 @@ const TRACKED_HOSTNAMES = ['mempool.space', 'liquid.network', 'mempool.ninja', '
 const SESSION_KEY = 'mlytx';
 const SESSION_TIMEOUT_MS = 6 * 60 * 60 * 1000;
 const SESSION_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+const SESSION_TOUCH_INTERVAL_MS = 60_000;
+const FLUSH_SESSION_MS = 1_000;
+const FLUSH_SESSION_JITTER_MS = 1_000;
 const FLUSH_IDLE_MS = 5_000;
+const FLUSH_IDLE_JITTER_MS = 5_000;
 const FLUSH_MAX_MS = 30_000;
 
 interface SessionEntry {
@@ -26,6 +30,7 @@ export class AnalyticsService {
   private baseUrl: string;
   private sessionId: string;
   private startTime: number;
+  private lastSavedTs = 0;
   private locale: string | undefined;
   private buffer: Record<string, unknown>[] = [];
   private idleTimer: ReturnType<typeof setTimeout> | null = null;
@@ -121,6 +126,7 @@ export class AnalyticsService {
         if (entry.id && (now - entry.ts) < SESSION_TIMEOUT_MS && (now - entry.st) < SESSION_MAX_AGE_MS) {
           this.sessionId = entry.id;
           this.startTime = entry.st;
+          this.lastSavedTs = entry.ts;
           return true;
         }
       }
@@ -132,23 +138,19 @@ export class AnalyticsService {
     if (!this.enabled) {
       return;
     }
+    const now = Date.now();
     this.sessionId = crypto.randomUUID();
-    this.startTime = Date.now();
-    this.saveSession(this.sessionId);
+    this.startTime = now;
+    this.saveSession(this.sessionId, now);
     const sessionEvent = { t: 's', td: 0, ...this.buildSessionPayload() };
-    fetch(this.baseUrl, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ s: this.sessionId, events: [sessionEvent] }),
-      keepalive: true,
-    });
+    this.buffer.push(sessionEvent);
+    this.scheduleFlush();
   }
 
-  private saveSession(id: string): void {
+  private saveSession(id: string, now = Date.now()): void {
+    this.lastSavedTs = now;
     try {
-      localStorage.setItem(SESSION_KEY, JSON.stringify({ id, ts: Date.now(), st: this.startTime }));
+      localStorage.setItem(SESSION_KEY, JSON.stringify({ id, ts: now, st: this.startTime }));
     } catch {
       // failed to save session, ignore
     }
@@ -158,12 +160,16 @@ export class AnalyticsService {
     if (!this.enabled) {
       return;
     }
-    if (Date.now() - this.startTime >= SESSION_MAX_AGE_MS) {
-      this.buffer.push({ t: 'x', td: Date.now() - this.startTime });
+    let now = Date.now();
+    if (now - this.startTime >= SESSION_MAX_AGE_MS) {
+      this.buffer.push({ t: 'x', td: now - this.startTime });
       this.flush();
       this.startNewSession();
+      now = Date.now();
+    } else if (now - this.lastSavedTs >= SESSION_TOUCH_INTERVAL_MS) {
+      this.saveSession(this.sessionId, now);
     }
-    event.td = Date.now() - this.startTime;
+    event.td = Math.max(0, now - this.startTime);
     this.buffer.push(event);
     this.scheduleFlush();
   }
@@ -200,10 +206,14 @@ export class AnalyticsService {
     if (this.idleTimer !== null) {
       clearTimeout(this.idleTimer);
     }
-    this.idleTimer = setTimeout(() => this.flush(), FLUSH_IDLE_MS);
+    const idleDelay = FLUSH_IDLE_MS + Math.floor(Math.random() * FLUSH_IDLE_JITTER_MS);
+    this.idleTimer = setTimeout(() => this.flush(), idleDelay);
 
     if (this.maxTimer === null) {
-      this.maxTimer = setTimeout(() => this.flush(), FLUSH_MAX_MS);
+      const maxDelay = this.buffer[0]?.t === 's'
+        ? FLUSH_SESSION_MS + Math.floor(Math.random() * FLUSH_SESSION_JITTER_MS)
+        : FLUSH_MAX_MS;
+      this.maxTimer = setTimeout(() => this.flush(), maxDelay);
     }
   }
 
