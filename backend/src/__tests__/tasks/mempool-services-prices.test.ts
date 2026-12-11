@@ -2,7 +2,7 @@ import pricesRoutes from '../../api/prices/prices.routes';
 import config from '../../config';
 import PricesRepository from '../../repositories/PricesRepository';
 import mempoolServicesApi from '../../tasks/price-feeds/mempool-services-api';
-import priceUpdater from '../../tasks/price-updater';
+import priceUpdater, { getPriceFromUsd } from '../../tasks/price-updater';
 import { query } from '../../utils/axios-query';
 
 jest.mock('../../utils/axios-query', () => ({ query: jest.fn() }));
@@ -18,6 +18,8 @@ jest.mock('../../repositories/PricesRepository', () => ({
     $deleteAllPrices: jest.fn().mockResolvedValue(3),
     $getLatestPriceTime: jest.fn().mockResolvedValue(0),
     $savePrices: jest.fn(),
+    $getNearestHistoricalPrice: jest.fn(),
+    $getHistoricalPrices: jest.fn(),
   },
 }));
 
@@ -41,6 +43,20 @@ function callRatesRoute(): { status: jest.Mock, json: jest.Mock } {
   const res = { status: jest.fn().mockReturnThis(), json: jest.fn(), header: jest.fn(), setHeader: jest.fn() };
   ratesRoute[1]({ accepts: () => true }, res);
   return res;
+}
+
+function getRoutePaths(): string[] {
+  const app = { get: jest.fn().mockReturnThis() };
+  pricesRoutes.initRoutes(app as any);
+  return app.get.mock.calls.map(call => call[0]);
+}
+
+function getHistoricalRoute(reqQuery: { [key: string]: string }): { route: (req: any, res: any) => Promise<void>, req: any, res: any } {
+  const app = { get: jest.fn().mockReturnThis() };
+  pricesRoutes.initRoutes(app as any);
+  const found = app.get.mock.calls.find(call => call[0] === config.MEMPOOL.API_URL_PREFIX + 'historical-price');
+  const res = { status: jest.fn().mockReturnThis(), send: jest.fn(), json: jest.fn(), header: jest.fn(), setHeader: jest.fn() };
+  return { route: found[1], res, req: { query: reqQuery, accepts: () => true } };
 }
 
 beforeEach(() => {
@@ -176,12 +192,32 @@ describe('Copy of the fiat prices from Mempool Services, edge cases', () => {
   test('gives up after 200 pages, keeping the revision it reached', async () => {
     storedRevision.mockResolvedValue(5);
     let revision = 5;
-    mockQuery.mockImplementation(async () => servicesPage(++revision, true, []));
+    mockQuery.mockImplementation(async () => servicesPage(++revision, true, [servicesPrice(HOUR)]));
 
     expect(await mempoolServicesApi.$syncPrices()).toBe(false);
 
     expect(mockQuery).toHaveBeenCalledTimes(200);
     expect(PricesRepository.$setServicesRevision).toHaveBeenLastCalledWith(205);
+  });
+
+  test('does not delete the local history for prices that come without a newer revision', async () => {
+    storedRevision.mockResolvedValue(0);
+    mockQuery.mockResolvedValueOnce(servicesPage(0, false, [servicesPrice(HOUR)]));
+
+    expect(await mempoolServicesApi.$syncPrices()).toBe(false);
+
+    expect(PricesRepository.$deleteAllPrices).not.toHaveBeenCalled();
+    expect(PricesRepository.$saveServicesPrices).not.toHaveBeenCalled();
+  });
+
+  test('rejects a newer revision that comes without prices, so a copy from the start cannot skip the delete', async () => {
+    storedRevision.mockResolvedValue(0);
+    mockQuery.mockResolvedValueOnce(servicesPage(2, true, []));
+
+    expect(await mempoolServicesApi.$syncPrices()).toBe(false);
+
+    expect(PricesRepository.$setServicesRevision).not.toHaveBeenCalled();
+    expect(mockQuery).toHaveBeenCalledTimes(1);
   });
 
   test.each([
@@ -225,7 +261,7 @@ describe('Copy of the fiat prices from Mempool Services, edge cases', () => {
 
 describe('Latest fiat prices from Mempool Services', () => {
   test('rounds the prices to whole numbers, keeps the rates as sent, and uses -1 for every missing or invalid value', async () => {
-    mockQuery.mockResolvedValueOnce({ time: HOUR, rates_time: DAY, USD: 48698.5, EUR: '44777.4', GBP: 0, CAD: -5, CHF: 'abc', AUD: null, rates: { BGN: 1.833307, BRL: null } });
+    mockQuery.mockResolvedValueOnce({ time: HOUR, rates_time: DAY, USD: 48698.5, EUR: 44777.4, GBP: 0, CAD: -5, CHF: '44000', AUD: null, JPY: Infinity, rates: { BGN: 1.833307, BRL: Infinity } });
 
     expect(await mempoolServicesApi.$fetchLatestPrices()).toEqual({
       prices: { USD: 48699, EUR: 44777, GBP: -1, CAD: -1, CHF: -1, AUD: -1, JPY: -1 },
@@ -247,10 +283,12 @@ describe('Latest fiat prices from Mempool Services', () => {
     ['USD is negative', { time: HOUR, USD: -1 }],
     ['USD is not numeric', { time: HOUR, USD: 'abc' }],
     ['USD is null', { time: HOUR, USD: null }],
+    ['USD is over the limit', { time: HOUR, USD: 100000001 }],
+    ['USD is not finite', { time: HOUR, USD: Infinity }],
   ])('throws when %s', async (_name, latest) => {
     mockQuery.mockResolvedValueOnce(latest);
 
-    await expect(mempoolServicesApi.$fetchLatestPrices()).rejects.toThrow('The latest price has no USD value');
+    await expect(mempoolServicesApi.$fetchLatestPrices()).rejects.toThrow('The latest price has no valid USD value');
   });
 });
 
@@ -380,5 +418,139 @@ describe('GET prices/rates', () => {
 
     expect(res.status).toHaveBeenCalledWith(503);
     expect(res.json).toHaveBeenCalledWith({ error: 'Rates are not available' });
+  });
+});
+
+describe('getPriceFromUsd', () => {
+  test.each([
+    ['usd is zero', 0, 1.5],
+    ['usd is negative', -5, 1.5],
+    ['usd is NaN', NaN, 1.5],
+    ['rate is zero', 50000, 0],
+    ['rate is -1', 50000, -1],
+    ['rate is NaN', 50000, NaN],
+    ['rate is undefined', 50000, undefined as unknown as number],
+    ['the product equals the limit', 1000000000 / 2, 2],
+    ['the product is above the limit', 600000000, 2],
+  ])('returns -1 when %s', (_name, usd, rate) => {
+    expect(getPriceFromUsd(usd, rate, 'BGN', 0)).toBe(-1);
+  });
+
+  test('returns -1 for a currency without a limit', () => {
+    expect(getPriceFromUsd(50000, 2, 'XXX', 0)).toBe(-1);
+  });
+
+  test('rounds to the given decimals', () => {
+    expect(getPriceFromUsd(48698.37, 1.833307, 'BGN', 0)).toBe(89279);
+    expect(getPriceFromUsd(48698.37, 1.833307, 'BGN', 2)).toBe(89279.06);
+  });
+
+  test('accepts a product just under the limit', () => {
+    expect(getPriceFromUsd(499999999, 2, 'BGN', 0)).toBe(999999998);
+  });
+});
+
+describe('Copy of the fiat prices from Mempool Services, save failures', () => {
+  test('keeps the revision of page 1 and returns false when saving page 2 fails', async () => {
+    storedRevision.mockResolvedValue(5);
+    (PricesRepository.$saveServicesPrices as jest.Mock)
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new Error('db down'));
+    mockQuery
+      .mockResolvedValueOnce(servicesPage(7, true, [servicesPrice(HOUR)]))
+      .mockResolvedValueOnce(servicesPage(9, false, [servicesPrice(HOUR + 3600)]));
+
+    expect(await mempoolServicesApi.$syncPrices()).toBe(false);
+
+    expect((PricesRepository.$setServicesRevision as jest.Mock).mock.calls).toEqual([[7]]);
+  });
+});
+
+describe('Latest fiat prices from Mempool Services, rates time', () => {
+  test.each([
+    ['null', null],
+    ['not an integer', 1.5],
+    ['a string', '1796774400'],
+  ])('ratesTime is 0 when rates_time is %s', async (_name, ratesTime) => {
+    mockQuery.mockResolvedValueOnce({ time: HOUR, USD: 48698, rates_time: ratesTime, rates: { BGN: 1.8 } });
+
+    expect(await mempoolServicesApi.$fetchLatestPrices()).toMatchObject({ ratesTime: 0 });
+  });
+});
+
+describe('Price updater conversions with Mempool Services', () => {
+  test('keeps the previous price of a currency whose rate is -1', async () => {
+    (priceUpdater as any).cyclePosition = 0;
+    mockQuery.mockResolvedValueOnce({ time: HOUR, USD: 50000, rates: { BGN: 2, BRL: 3 } });
+    await (priceUpdater as any).$updatePrice();
+
+    (priceUpdater as any).cyclePosition = 0;
+    mockQuery.mockResolvedValueOnce({ time: HOUR, USD: 60000, rates: { BGN: null, BRL: 4 } });
+    await (priceUpdater as any).$updatePrice();
+
+    expect(priceUpdater.getLatestPrices()).toMatchObject({ USD: 60000, BGN: 100000, BRL: 240000 });
+  });
+
+  test('computes the derived currencies with FIAT_PRICE.API_KEY empty', async () => {
+    const apiKey = config.FIAT_PRICE.API_KEY;
+    config.FIAT_PRICE.API_KEY = '';
+    (priceUpdater as any).cyclePosition = 0;
+    mockQuery.mockResolvedValueOnce({ time: HOUR, USD: 50000, rates: { BGN: 1.5, BRL: 5 } });
+
+    await (priceUpdater as any).$updatePrice();
+
+    expect(priceUpdater.getLatestPrices()).toMatchObject({ USD: 50000, BGN: 75000, BRL: 250000 });
+    config.FIAT_PRICE.API_KEY = apiKey;
+  });
+});
+
+describe('GET historical-price', () => {
+  test('is registered when the database is enabled', () => {
+    expect(getRoutePaths()).toContain(config.MEMPOOL.API_URL_PREFIX + 'historical-price');
+  });
+
+  test('is not registered when the database is disabled', () => {
+    config.DATABASE.ENABLED = false;
+
+    expect(getRoutePaths()).not.toContain(config.MEMPOOL.API_URL_PREFIX + 'historical-price');
+  });
+
+  test.each([
+    ['timestamp and currency', { timestamp: '1700000000', currency: 'EUR' }, '$getNearestHistoricalPrice', [1700000000, 'EUR']],
+    ['timestamp only', { timestamp: '1700000000' }, '$getNearestHistoricalPrice', [1700000000]],
+    ['currency only', { currency: 'EUR' }, '$getHistoricalPrices', ['EUR']],
+    ['neither', {}, '$getHistoricalPrices', []],
+    ['an invalid timestamp', { timestamp: 'abc' }, '$getHistoricalPrices', []],
+  ])('queries by %s', async (_name, reqQuery, method, args) => {
+    const { route, res, req } = getHistoricalRoute(reqQuery);
+    (PricesRepository as any)[method].mockResolvedValueOnce({ prices: [] });
+
+    await route(req, res);
+
+    expect((PricesRepository as any)[method]).toHaveBeenCalledWith(...args);
+    expect(res.status).toHaveBeenCalledWith(200);
+    expect(res.send).toHaveBeenCalledWith({ prices: [] });
+  });
+
+  test('answers 400 on a testnet', async () => {
+    const network = config.MEMPOOL.NETWORK;
+    config.MEMPOOL.NETWORK = 'testnet';
+    const { route, res, req } = getHistoricalRoute({});
+
+    await route(req, res);
+
+    expect(res.status).toHaveBeenCalledWith(400);
+    expect(PricesRepository.$getHistoricalPrices).not.toHaveBeenCalled();
+    config.MEMPOOL.NETWORK = network;
+  });
+
+  test('answers 500 when the repository throws', async () => {
+    const { route, res, req } = getHistoricalRoute({});
+    (PricesRepository.$getHistoricalPrices as jest.Mock).mockRejectedValueOnce(new Error('db down'));
+
+    await route(req, res);
+
+    expect(res.status).toHaveBeenCalledWith(500);
+    expect(res.json).toHaveBeenCalledWith({ error: 'Failed to get historical prices' });
   });
 });

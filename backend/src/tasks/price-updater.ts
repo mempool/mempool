@@ -43,6 +43,15 @@ function getMedian(arr: number[]): number {
       : (sortedArr[mid - 1] + sortedArr[mid]) / 2;
 }
 
+export function getPriceFromUsd(usdPrice: number, rate: number, currency: string, decimals: number): number {
+  const price = usdPrice * rate;
+  if (!(usdPrice > 0) || !(rate > 0) || !(price < MAX_PRICES[currency])) {
+    return -1;
+  }
+  const precision = 10 ** decimals;
+  return Math.round(price * precision) / precision;
+}
+
 class PriceUpdater {
   public historyInserted = false;
   private additionalCurrenciesHistoryInserted = false;
@@ -289,8 +298,9 @@ class PriceUpdater {
 
     if ((config.FIAT_PRICE.API_KEY || config.MEMPOOL_SERVICES.FIAT_PRICES) && this.latestPrices.USD > 0 && Object.keys(this.latestConversionsRatesFromFeed).length > 0) {
       for (const conversionCurrency of ADDITIONAL_CURRENCIES) {
-        if (this.latestConversionsRatesFromFeed[conversionCurrency] > 0 && this.latestPrices.USD * this.latestConversionsRatesFromFeed[conversionCurrency] < MAX_PRICES[conversionCurrency]) {
-          this.setLatestPrice(conversionCurrency, Math.round(this.latestPrices.USD * this.latestConversionsRatesFromFeed[conversionCurrency]));
+        const price = getPriceFromUsd(this.latestPrices.USD, this.latestConversionsRatesFromFeed[conversionCurrency], conversionCurrency, 0);
+        if (price !== -1) {
+          this.setLatestPrice(conversionCurrency, price);
         }
       }
     }
@@ -530,8 +540,9 @@ class PriceUpdater {
 
       let willInsert = false;
       for (const conversionCurrency of ADDITIONAL_CURRENCIES.concat(missingLegacyCurrencies)) {
-        if (conversionRates[yearMonthTimestamp][conversionCurrency] > 0 && priceTime.USD * conversionRates[yearMonthTimestamp][conversionCurrency] < MAX_PRICES[conversionCurrency]) {
-          prices[conversionCurrency] = year >= 2013 ? Math.round(priceTime.USD * conversionRates[yearMonthTimestamp][conversionCurrency]) : Math.round(priceTime.USD * conversionRates[yearMonthTimestamp][conversionCurrency] * 100) / 100;
+        const price = getPriceFromUsd(priceTime.USD, conversionRates[yearMonthTimestamp][conversionCurrency], conversionCurrency, year >= 2013 ? 0 : 2);
+        if (price !== -1) {
+          prices[conversionCurrency] = price;
           willInsert = true;
         } else {
           prices[conversionCurrency] = 0;

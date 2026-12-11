@@ -2,7 +2,7 @@ import config from '../../config';
 import logger from '../../logger';
 import PricesRepository, { ADDITIONAL_CURRENCIES, MAIN_CURRENCIES, MAX_PRICES } from '../../repositories/PricesRepository';
 import { query } from '../../utils/axios-query';
-import { ConversionRates } from '../price-updater';
+import { ConversionRates, getPriceFromUsd } from '../price-updater';
 
 type ServicesRow = { time: number, rates_time?: number | null } & { [currency: string]: number | null };
 
@@ -17,17 +17,18 @@ class MempoolServicesApi {
   /** @asyncUnsafe */
   public async $fetchLatestPrices(): Promise<{ prices: { [currency: string]: number }, rates: ConversionRates, ratesTime: number }> {
     const latest = await query(`${config.MEMPOOL_SERVICES.API}/fiat-prices/latest`, true) as ServicesRow & { rates?: { [currency: string]: number | null } };
-    if (!(Number(latest.USD) > 0)) {
-      throw new Error('The latest price has no USD value');
-    }
     const prices: { [currency: string]: number } = {};
     for (const currency of MAIN_CURRENCIES) {
-      prices[currency] = Number(latest[currency]) > 0 ? Math.round(Number(latest[currency])) : -1;
+      const price = this.toStoredPrice(latest[currency], currency);
+      prices[currency] = price > 0 ? Math.round(price) : -1;
+    }
+    if (prices.USD === -1) {
+      throw new Error('The latest price has no valid USD value');
     }
     const rates: ConversionRates = {};
     for (const currency of ADDITIONAL_CURRENCIES) {
       const rate = latest.rates?.[currency];
-      rates[currency] = typeof rate === 'number' && rate > 0 ? rate : -1;
+      rates[currency] = typeof rate === 'number' && Number.isFinite(rate) && rate > 0 ? rate : -1;
     }
     return { prices, rates, ratesTime: Number.isInteger(latest.rates_time) ? latest.rates_time as number : 0 };
   }
@@ -53,6 +54,9 @@ class MempoolServicesApi {
         const page = await query(`${config.MEMPOOL_SERVICES.API}/fiat-prices/since/${revision}`, true) as ServicesPage;
         if (!Array.isArray(page.prices) || !Array.isArray(page.rates) || !Number.isInteger(page.revision) || page.revision < revision) {
           throw new Error(`Unexpected answer for the revision ${revision}`);
+        }
+        if ((page.prices.length > 0) !== (page.revision > revision)) {
+          throw new Error(`Prices and a newer revision do not come together after the revision ${revision}`);
         }
         const lastValidTime = Math.floor(Date.now() / 1000) + 3600;
         if (page.prices.some(price => !Number.isInteger(price.time) || price.time < firstValidTime || price.time > lastValidTime)) {
@@ -90,8 +94,7 @@ class MempoolServicesApi {
     }
     for (const currency of ADDITIONAL_CURRENCIES) {
       const rate = dayRates?.[currency];
-      const derived = row.USD > 0 && typeof rate === 'number' ? Math.round(row.USD * rate * 100) / 100 : null;
-      row[currency] = this.toStoredPrice(derived, currency);
+      row[currency] = getPriceFromUsd(row.USD, typeof rate === 'number' ? rate : -1, currency, 2);
     }
     return row;
   }
