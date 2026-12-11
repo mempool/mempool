@@ -208,9 +208,10 @@ class PriceUpdater {
   private async $setLatestPricesFromServices(): Promise<boolean> {
     try {
       const latest = await mempoolServicesApi.$fetchLatestPrices();
-      for (const currency of MAIN_CURRENCIES.concat(ADDITIONAL_CURRENCIES)) {
-        this.setLatestPrice(currency, latest[currency]);
+      for (const currency of MAIN_CURRENCIES) {
+        this.setLatestPrice(currency, latest.prices[currency]);
       }
+      this.latestConversionsRatesFromFeed = latest.rates;
       return true;
     } catch (e) {
       logger.warn(`Cannot get the latest BTC prices from Mempool Services, using the exchanges. Reason: ${e instanceof Error ? e.message : e}`, logger.tags.mining);
@@ -273,6 +274,14 @@ class PriceUpdater {
       await this.$setLatestPricesFromFeeds();
     }
 
+    if ((config.FIAT_PRICE.API_KEY || config.MEMPOOL_SERVICES.FIAT_PRICES) && this.latestPrices.USD > 0 && Object.keys(this.latestConversionsRatesFromFeed).length > 0) {
+      for (const conversionCurrency of ADDITIONAL_CURRENCIES) {
+        if (this.latestConversionsRatesFromFeed[conversionCurrency] > 0 && this.latestPrices.USD * this.latestConversionsRatesFromFeed[conversionCurrency] < MAX_PRICES[conversionCurrency]) {
+          this.setLatestPrice(conversionCurrency, Math.round(this.latestPrices.USD * this.latestConversionsRatesFromFeed[conversionCurrency]));
+        }
+      }
+    }
+
     if (config.DATABASE.ENABLED === true && this.cyclePosition === 0 && !config.MEMPOOL_SERVICES.FIAT_PRICES) {
       // Save everything in db
       try {
@@ -329,14 +338,6 @@ class PriceUpdater {
         this.setLatestPrice(currency, -1);
       } else {
         this.setLatestPrice(currency, Math.round(getMedian(prices)));
-      }
-    }
-
-    if (config.FIAT_PRICE.API_KEY && this.latestPrices.USD > 0 && Object.keys(this.latestConversionsRatesFromFeed).length > 0) {
-      for (const conversionCurrency of ADDITIONAL_CURRENCIES) {
-        if (this.latestConversionsRatesFromFeed[conversionCurrency] > 0 && this.latestPrices.USD * this.latestConversionsRatesFromFeed[conversionCurrency] < MAX_PRICES[conversionCurrency]) {
-          this.setLatestPrice(conversionCurrency, Math.round(this.latestPrices.USD * this.latestConversionsRatesFromFeed[conversionCurrency]));
-        }
       }
     }
   }

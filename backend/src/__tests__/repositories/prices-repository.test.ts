@@ -57,23 +57,20 @@ describe('PricesRepository.$saveServicesPrices', () => {
   });
 });
 
-describe('PricesRepository.$deletePricesMissingFrom', () => {
+describe('PricesRepository.$deleteAllPrices', () => {
   beforeEach(() => {
     jest.clearAllMocks();
   });
 
-  test('deletes the rows up to the newest time that are not in the list, then the block links, and returns the deleted count', async () => {
+  test('deletes every price, then the block links, and returns the deleted count', async () => {
     (DB.query as jest.Mock).mockResolvedValueOnce([{ affectedRows: 4 }]).mockResolvedValueOnce([{}]);
 
-    expect(await PricesRepository.$deletePricesMissingFrom([1000, 2000], 2000)).toBe(4);
+    expect(await PricesRepository.$deleteAllPrices()).toBe(4);
 
     const calls = (DB.query as jest.Mock).mock.calls;
     expect(calls).toHaveLength(2);
-    expect(calls[0][0]).toContain('DELETE FROM prices');
-    expect(calls[0][0]).toContain('time <= FROM_UNIXTIME(?)');
-    expect(calls[0][0]).toContain('UNIX_TIMESTAMP(time) NOT IN (?)');
-    expect(calls[0][1]).toEqual([2000, [1000, 2000]]);
-    expect(calls[1][0]).toContain('DELETE FROM blocks_prices');
+    expect(calls[0][0]).toBe('DELETE FROM prices');
+    expect(calls[1][0]).toBe('DELETE FROM blocks_prices');
   });
 });
 

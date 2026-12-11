@@ -283,16 +283,11 @@ class PricesRepository {
   }
 
   /**
-   * Deletes the rows up to `newestTime` whose time is not in `times`, and all the block price
-   * links, so that the indexer links every block again against the rows that are left
+   * Deletes every price and every block price link, so that the indexer links every block again
    * @asyncUnsafe
    */
-  public async $deletePricesMissingFrom(times: number[], newestTime: number): Promise<number> {
-    const [result]: any = await DB.query(`
-      DELETE FROM prices
-      WHERE time <= FROM_UNIXTIME(?) AND UNIX_TIMESTAMP(time) NOT IN (?)`,
-      [newestTime, times]
-    );
+  public async $deleteAllPrices(): Promise<number> {
+    const [result]: any = await DB.query(`DELETE FROM prices`);
     await DB.query(`DELETE FROM blocks_prices`);
     return result.affectedRows;
   }
