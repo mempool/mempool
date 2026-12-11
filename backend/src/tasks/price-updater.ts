@@ -2,13 +2,14 @@ import * as fs from 'fs';
 import path from 'path';
 import config from '../config';
 import logger from '../logger';
-import PricesRepository, { ApiPrice, MAX_PRICES } from '../repositories/PricesRepository';
+import PricesRepository, { ADDITIONAL_CURRENCIES, ApiPrice, MAIN_CURRENCIES, MAX_PRICES } from '../repositories/PricesRepository';
 import BitfinexApi from './price-feeds/bitfinex-api';
 import BitflyerApi from './price-feeds/bitflyer-api';
 import CoinbaseApi from './price-feeds/coinbase-api';
 import GeminiApi from './price-feeds/gemini-api';
 import KrakenApi from './price-feeds/kraken-api';
 import FreeCurrencyApi from './price-feeds/free-currency-api';
+import mempoolServicesApi from './price-feeds/mempool-services-api';
 
 export interface PriceFeed {
   name: string;
@@ -42,6 +43,15 @@ function getMedian(arr: number[]): number {
       : (sortedArr[mid - 1] + sortedArr[mid]) / 2;
 }
 
+export function getPriceFromUsd(usdPrice: number, rate: number, currency: string, decimals: number): number {
+  const price = usdPrice * rate;
+  if (!(usdPrice > 0) || !(rate > 0) || !(price < MAX_PRICES[currency])) {
+    return -1;
+  }
+  const precision = 10 ** decimals;
+  return Math.round(price * precision) / precision;
+}
+
 class PriceUpdater {
   public historyInserted = false;
   private additionalCurrenciesHistoryInserted = false;
@@ -54,13 +64,13 @@ class PriceUpdater {
   private lastHistoricalRun = 0;
   private running = false;
   private feeds: PriceFeed[] = [];
-  private currencies: string[] = ['USD', 'EUR', 'GBP', 'CAD', 'CHF', 'AUD', 'JPY'];
   private latestPrices: ApiPrice;
   private latestGoodPrices: ApiPrice;
   private currencyConversionFeed: ConversionFeed | undefined;
-  private newCurrencies: string[] = ['BGN', 'BRL', 'CNY', 'CZK', 'DKK', 'HKD', 'HRK', 'HUF', 'IDR', 'ILS', 'INR', 'ISK', 'KRW', 'MXN', 'MYR', 'NOK', 'NZD', 'PHP', 'PLN', 'RON', 'RUB', 'SEK', 'SGD', 'THB', 'TRY', 'ZAR'];
+  private lastServicesSync = 0;
   private lastTimeConversionsRatesFetched: number = 0;
   private latestConversionsRatesFromFeed: ConversionRates = { USD: -1 };
+  private latestConversionsRatesTime = 0;
   private ratesChangedCallback: ((rates: ApiPrice) => void) | undefined;
 
   constructor() {
@@ -79,6 +89,16 @@ class PriceUpdater {
 
   public getLatestPrices(): ApiPrice {
     return this.latestGoodPrices;
+  }
+
+  public getLatestRates(): { time: number, rates: ConversionRates } {
+    const rates: ConversionRates = {};
+    for (const currency of ADDITIONAL_CURRENCIES) {
+      if (this.latestConversionsRatesFromFeed[currency] > 0) {
+        rates[currency] = this.latestConversionsRatesFromFeed[currency];
+      }
+    }
+    return { time: this.latestConversionsRatesTime, rates };
   }
 
   public getEmptyPricesObj(): ApiPrice {
@@ -147,6 +167,12 @@ class PriceUpdater {
     }
     this.running = true;
 
+    if (config.MEMPOOL_SERVICES.FIAT_PRICES) {
+      await this.$runFromServices();
+      this.running = false;
+      return;
+    }
+
     if ((Math.round(new Date().getTime() / 1000) - this.lastHistoricalRun) > 3600 * 24) {
       // Once a day, look for missing prices (could happen due to network connectivity issues)
       this.historyInserted = false;
@@ -163,6 +189,7 @@ class PriceUpdater {
       try {
         this.latestConversionsRatesFromFeed = await this.currencyConversionFeed.$fetchLatestConversionRates();
         this.lastTimeConversionsRatesFetched = Math.round(new Date().getTime() / 1000);
+        this.latestConversionsRatesTime = this.lastTimeConversionsRatesFetched;
         logger.debug(`Fetched currencies conversion rates from conversions API: ${JSON.stringify(this.latestConversionsRatesFromFeed)}`);
       } catch (e) {
         logger.err(`Cannot fetch conversion rates from conversions API. Reason: ${(e instanceof Error ? e.message : e)}`);
@@ -183,6 +210,35 @@ class PriceUpdater {
     }
 
     this.running = false;
+  }
+
+  /** @asyncSafe */
+  private async $runFromServices(): Promise<void> {
+    try {
+      await this.$updatePrice();
+      if (config.DATABASE.ENABLED === true && Date.now() - this.lastServicesSync >= this.timeBetweenUpdatesMs) {
+        this.lastServicesSync = Date.now();
+        this.historyInserted = await mempoolServicesApi.$syncPrices();
+      }
+    } catch (e) {
+      logger.err(`Cannot update BTC prices from Mempool Services. Reason: ${e instanceof Error ? e.message : e}`, logger.tags.mining);
+    }
+  }
+
+  /** @asyncSafe */
+  private async $setLatestPricesFromServices(): Promise<boolean> {
+    try {
+      const latest = await mempoolServicesApi.$fetchLatestPrices();
+      for (const currency of MAIN_CURRENCIES) {
+        this.setLatestPrice(currency, latest.prices[currency]);
+      }
+      this.latestConversionsRatesFromFeed = latest.rates;
+      this.latestConversionsRatesTime = latest.ratesTime;
+      return true;
+    } catch (e) {
+      logger.warn(`Cannot get the latest BTC prices from Mempool Services, using the exchanges. Reason: ${e instanceof Error ? e.message : e}`, logger.tags.mining);
+      return false;
+    }
   }
 
   private setLatestPrice(currency, price): void {
@@ -236,7 +292,49 @@ class PriceUpdater {
       return;
     }
 
-    for (const currency of this.currencies) {
+    if (!config.MEMPOOL_SERVICES.FIAT_PRICES || !await this.$setLatestPricesFromServices()) {
+      await this.$setLatestPricesFromFeeds();
+    }
+
+    if ((config.FIAT_PRICE.API_KEY || config.MEMPOOL_SERVICES.FIAT_PRICES) && this.latestPrices.USD > 0 && Object.keys(this.latestConversionsRatesFromFeed).length > 0) {
+      for (const conversionCurrency of ADDITIONAL_CURRENCIES) {
+        const price = getPriceFromUsd(this.latestPrices.USD, this.latestConversionsRatesFromFeed[conversionCurrency], conversionCurrency, 0);
+        if (price !== -1) {
+          this.setLatestPrice(conversionCurrency, price);
+        }
+      }
+    }
+
+    if (config.DATABASE.ENABLED === true && this.cyclePosition === 0 && !config.MEMPOOL_SERVICES.FIAT_PRICES) {
+      // Save everything in db
+      try {
+        const now = Math.floor(new Date().getTime() / 1000);
+        await PricesRepository.$savePrices(now - now % 3600, this.latestPrices);
+      } catch (e) {
+        logger.err(`Cannot save latest prices into db. The next historical backfill will fill this hour. Reason: ${(e instanceof Error ? e.message : e)}`);
+      }
+    }
+
+    this.latestPrices.time = Math.round(new Date().getTime() / 1000);
+
+    if (!forceUpdate) {
+      this.cyclePosition++;
+    }
+
+    if (this.latestPrices.USD === -1) {
+      logger.warn(`No BTC price available, falling back to latest known price: ${JSON.stringify(this.latestGoodPrices)}`);
+    } else {
+      logger.info(`Latest BTC fiat averaged price: ${JSON.stringify(this.latestGoodPrices)}`);
+    }
+
+    if (this.ratesChangedCallback && this.latestGoodPrices.USD > 0) {
+      this.ratesChangedCallback(this.latestGoodPrices);
+    }
+  }
+
+  /** @asyncSafe */
+  private async $setLatestPricesFromFeeds(): Promise<void> {
+    for (const currency of MAIN_CURRENCIES) {
       let prices: number[] = [];
 
       for (const feed of this.feeds) {
@@ -264,40 +362,6 @@ class PriceUpdater {
       } else {
         this.setLatestPrice(currency, Math.round(getMedian(prices)));
       }
-    }
-
-    if (config.FIAT_PRICE.API_KEY && this.latestPrices.USD > 0 && Object.keys(this.latestConversionsRatesFromFeed).length > 0) {
-      for (const conversionCurrency of this.newCurrencies) {
-        if (this.latestConversionsRatesFromFeed[conversionCurrency] > 0 && this.latestPrices.USD * this.latestConversionsRatesFromFeed[conversionCurrency] < MAX_PRICES[conversionCurrency]) {
-          this.setLatestPrice(conversionCurrency, Math.round(this.latestPrices.USD * this.latestConversionsRatesFromFeed[conversionCurrency]));
-        }
-      }
-    }
-
-    if (config.DATABASE.ENABLED === true && this.cyclePosition === 0) {
-      // Save everything in db
-      try {
-        const now = Math.floor(new Date().getTime() / 1000);
-        await PricesRepository.$savePrices(now - now % 3600, this.latestPrices);
-      } catch (e) {
-        logger.err(`Cannot save latest prices into db. The next historical backfill will fill this hour. Reason: ${(e instanceof Error ? e.message : e)}`);
-      }
-    }
-
-    this.latestPrices.time = Math.round(new Date().getTime() / 1000);
-
-    if (!forceUpdate) {
-      this.cyclePosition++;
-    }
-
-    if (this.latestPrices.USD === -1) {
-      logger.warn(`No BTC price available, falling back to latest known price: ${JSON.stringify(this.latestGoodPrices)}`);
-    } else {
-      logger.info(`Latest BTC fiat averaged price: ${JSON.stringify(this.latestGoodPrices)}`);
-    }
-
-    if (this.ratesChangedCallback && this.latestGoodPrices.USD > 0) {
-      this.ratesChangedCallback(this.latestGoodPrices);
     }
   }
 
@@ -363,7 +427,7 @@ class PriceUpdater {
     // Fetch all historical hourly prices
     for (const feed of this.feeds) {
       try {
-        historicalPrices.push(await feed.$fetchRecentPrice(this.currencies, type));
+        historicalPrices.push(await feed.$fetchRecentPrice(MAIN_CURRENCIES, type));
       } catch (e) {
         logger.err(`Cannot fetch hourly historical price from ${feed.name}. Ignoring this feed. Reason: ${e instanceof Error ? e.message : e}`, logger.tags.mining);
       }
@@ -384,7 +448,7 @@ class PriceUpdater {
           };
         }
 
-        for (const currency of this.currencies) {
+        for (const currency of MAIN_CURRENCIES) {
           const price = historicalEntry[time][currency];
           if (price > -1 && price < MAX_PRICES[currency]) {
             grouped[time][currency].push(typeof price === 'string' ? parseInt(price, 10) : price);
@@ -475,9 +539,10 @@ class PriceUpdater {
       const prices: ApiPrice = this.getEmptyPricesObj();
 
       let willInsert = false;
-      for (const conversionCurrency of this.newCurrencies.concat(missingLegacyCurrencies)) {
-        if (conversionRates[yearMonthTimestamp][conversionCurrency] > 0 && priceTime.USD * conversionRates[yearMonthTimestamp][conversionCurrency] < MAX_PRICES[conversionCurrency]) {
-          prices[conversionCurrency] = year >= 2013 ? Math.round(priceTime.USD * conversionRates[yearMonthTimestamp][conversionCurrency]) : Math.round(priceTime.USD * conversionRates[yearMonthTimestamp][conversionCurrency] * 100) / 100;
+      for (const conversionCurrency of ADDITIONAL_CURRENCIES.concat(missingLegacyCurrencies)) {
+        const price = getPriceFromUsd(priceTime.USD, conversionRates[yearMonthTimestamp][conversionCurrency], conversionCurrency, year >= 2013 ? 0 : 2);
+        if (price !== -1) {
+          prices[conversionCurrency] = price;
           willInsert = true;
         } else {
           prices[conversionCurrency] = 0;

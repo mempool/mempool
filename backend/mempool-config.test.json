@@ -155,7 +155,8 @@
   },
   "MEMPOOL_SERVICES": {
     "API": "https://mempool.space/api/v1/services",
-    "ACCELERATIONS": false
+    "ACCELERATIONS": false,
+    "FIAT_PRICES": false
   },
   "STRATUM": {
     "ENABLED": false,

@@ -149,7 +149,8 @@
   },
   "MEMPOOL_SERVICES": {
     "API": "https://mempool.space/api/v1/services",
-    "ACCELERATIONS": true
+    "ACCELERATIONS": true,
+    "FIAT_PRICES": true
   },
   "WALLETS": {
     "ENABLED": true,
