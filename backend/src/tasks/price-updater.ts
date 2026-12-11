@@ -61,6 +61,7 @@ class PriceUpdater {
   private lastServicesSync = 0;
   private lastTimeConversionsRatesFetched: number = 0;
   private latestConversionsRatesFromFeed: ConversionRates = { USD: -1 };
+  private latestConversionsRatesTime = 0;
   private ratesChangedCallback: ((rates: ApiPrice) => void) | undefined;
 
   constructor() {
@@ -79,6 +80,16 @@ class PriceUpdater {
 
   public getLatestPrices(): ApiPrice {
     return this.latestGoodPrices;
+  }
+
+  public getLatestRates(): { time: number, rates: ConversionRates } {
+    const rates: ConversionRates = {};
+    for (const currency of ADDITIONAL_CURRENCIES) {
+      if (this.latestConversionsRatesFromFeed[currency] > 0) {
+        rates[currency] = this.latestConversionsRatesFromFeed[currency];
+      }
+    }
+    return { time: this.latestConversionsRatesTime, rates };
   }
 
   public getEmptyPricesObj(): ApiPrice {
@@ -169,6 +180,7 @@ class PriceUpdater {
       try {
         this.latestConversionsRatesFromFeed = await this.currencyConversionFeed.$fetchLatestConversionRates();
         this.lastTimeConversionsRatesFetched = Math.round(new Date().getTime() / 1000);
+        this.latestConversionsRatesTime = this.lastTimeConversionsRatesFetched;
         logger.debug(`Fetched currencies conversion rates from conversions API: ${JSON.stringify(this.latestConversionsRatesFromFeed)}`);
       } catch (e) {
         logger.err(`Cannot fetch conversion rates from conversions API. Reason: ${(e instanceof Error ? e.message : e)}`);
@@ -212,6 +224,7 @@ class PriceUpdater {
         this.setLatestPrice(currency, latest.prices[currency]);
       }
       this.latestConversionsRatesFromFeed = latest.rates;
+      this.latestConversionsRatesTime = latest.ratesTime;
       return true;
     } catch (e) {
       logger.warn(`Cannot get the latest BTC prices from Mempool Services, using the exchanges. Reason: ${e instanceof Error ? e.message : e}`, logger.tags.mining);

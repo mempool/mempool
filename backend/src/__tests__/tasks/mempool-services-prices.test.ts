@@ -1,3 +1,4 @@
+import pricesRoutes from '../../api/prices/prices.routes';
 import config from '../../config';
 import PricesRepository from '../../repositories/PricesRepository';
 import mempoolServicesApi from '../../tasks/price-feeds/mempool-services-api';
@@ -31,6 +32,15 @@ function servicesPrice(time: number, values: { [currency: string]: number | null
 
 function servicesPage(revision: number, more: boolean, prices: { [field: string]: number | null }[]): object {
   return { revision, more, prices, rates: [{ time: DAY, BGN: 1.833307, BRL: null }] };
+}
+
+function callRatesRoute(): { status: jest.Mock, json: jest.Mock } {
+  const app = { get: jest.fn().mockReturnThis() };
+  pricesRoutes.initRoutes(app as any);
+  const ratesRoute = app.get.mock.calls.find(call => call[0] === config.MEMPOOL.API_URL_PREFIX + 'prices/rates');
+  const res = { status: jest.fn().mockReturnThis(), json: jest.fn(), header: jest.fn(), setHeader: jest.fn() };
+  ratesRoute[1]({ accepts: () => true }, res);
+  return res;
 }
 
 beforeEach(() => {
@@ -215,11 +225,12 @@ describe('Copy of the fiat prices from Mempool Services, edge cases', () => {
 
 describe('Latest fiat prices from Mempool Services', () => {
   test('rounds the prices to whole numbers, keeps the rates as sent, and uses -1 for every missing or invalid value', async () => {
-    mockQuery.mockResolvedValueOnce({ time: HOUR, USD: 48698.5, EUR: '44777.4', GBP: 0, CAD: -5, CHF: 'abc', AUD: null, rates: { BGN: 1.833307, BRL: null } });
+    mockQuery.mockResolvedValueOnce({ time: HOUR, rates_time: DAY, USD: 48698.5, EUR: '44777.4', GBP: 0, CAD: -5, CHF: 'abc', AUD: null, rates: { BGN: 1.833307, BRL: null } });
 
     expect(await mempoolServicesApi.$fetchLatestPrices()).toEqual({
       prices: { USD: 48699, EUR: 44777, GBP: -1, CAD: -1, CHF: -1, AUD: -1, JPY: -1 },
       rates: { BGN: 1.833307, BRL: -1 },
+      ratesTime: DAY,
     });
     expect(mockQuery).toHaveBeenCalledWith(`${config.MEMPOOL_SERVICES.API}/fiat-prices/latest`, true);
   });
@@ -227,7 +238,7 @@ describe('Latest fiat prices from Mempool Services', () => {
   test('uses -1 for every rate when the answer has no rates', async () => {
     mockQuery.mockResolvedValueOnce({ time: HOUR, USD: 48698.5 });
 
-    expect((await mempoolServicesApi.$fetchLatestPrices()).rates).toEqual({ BGN: -1, BRL: -1 });
+    expect(await mempoolServicesApi.$fetchLatestPrices()).toMatchObject({ rates: { BGN: -1, BRL: -1 }, ratesTime: 0 });
   });
 
   test.each([
@@ -351,5 +362,23 @@ describe('Price updater with the fiat prices of Mempool Services', () => {
 
     expect(mockQuery).not.toHaveBeenCalled();
     expect(fromFeeds).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('GET prices/rates', () => {
+  test('sends only the rates it has', () => {
+    (priceUpdater as any).latestConversionsRatesFromFeed = { BGN: 1.8, BRL: -1 };
+    (priceUpdater as any).latestConversionsRatesTime = DAY;
+
+    expect(callRatesRoute().json).toHaveBeenCalledWith({ time: DAY, rates: { BGN: 1.8 } });
+  });
+
+  test('answers 503 when it has no rates', () => {
+    (priceUpdater as any).latestConversionsRatesFromFeed = { USD: -1 };
+
+    const res = callRatesRoute();
+
+    expect(res.status).toHaveBeenCalledWith(503);
+    expect(res.json).toHaveBeenCalledWith({ error: 'Rates are not available' });
   });
 });

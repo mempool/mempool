@@ -15,7 +15,7 @@ interface ServicesPage {
 
 class MempoolServicesApi {
   /** @asyncUnsafe */
-  public async $fetchLatestPrices(): Promise<{ prices: { [currency: string]: number }, rates: ConversionRates }> {
+  public async $fetchLatestPrices(): Promise<{ prices: { [currency: string]: number }, rates: ConversionRates, ratesTime: number }> {
     const latest = await query(`${config.MEMPOOL_SERVICES.API}/fiat-prices/latest`, true) as ServicesRow & { rates?: { [currency: string]: number | null } };
     if (!(Number(latest.USD) > 0)) {
       throw new Error('The latest price has no USD value');
@@ -29,7 +29,7 @@ class MempoolServicesApi {
       const rate = latest.rates?.[currency];
       rates[currency] = typeof rate === 'number' && rate > 0 ? rate : -1;
     }
-    return { prices, rates };
+    return { prices, rates, ratesTime: Number.isInteger(latest.rates_time) ? latest.rates_time as number : 0 };
   }
 
   /**
