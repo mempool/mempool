@@ -1,0 +1,70 @@
+name: Copilot Review Gate
+
+# Requests a Copilot code review only for PRs worth reviewing. Replaces the
+# "Automatically request Copilot code review" rule in the master ruleset,
+# which reviews every PR (including Dependabot and outside contributors).
+#
+# A review is requested once, when a PR is opened or marked ready, if:
+#   - it targets master and is not a draft
+#   - the author is not a bot (Dependabot, Copilot agent, ...)
+#   - the author is an org member/owner/collaborator
+#   - it changes something other than lockfiles, docs or translations
+# Adding the `copilot-review` label always requests a review, so maintainers
+# can opt in for outside contributors or ask for a deliberate re-review.
+# The `skip-copilot` label opts a PR out.
+#
+# pull_request_target is used so the token can request reviewers on fork PRs.
+# This workflow never checks out or runs PR code.
+
+on:
+  pull_request_target:
+    types: [opened, ready_for_review, labeled]
+    branches: [master]
+
+permissions:
+  pull-requests: write
+  contents: read
+
+concurrency:
+  group: copilot-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+jobs:
+  request-review:
+    runs-on: ubuntu-latest
+    if: >-
+      !github.event.pull_request.draft &&
+      !contains(github.event.pull_request.labels.*.name, 'skip-copilot') &&
+      (
+        (github.event.action == 'labeled' && github.event.label.name == 'copilot-review') ||
+        (
+          github.event.action != 'labeled' &&
+          github.event.pull_request.user.type != 'Bot' &&
+          contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.pull_request.author_association)
+        )
+      )
+    steps:
+      - name: Skip PRs that only touch lockfiles, docs or translations
+        id: paths
+        if: github.event.action != 'labeled'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          files=$(gh api --paginate "repos/$REPO/pulls/$PR/files" --jq '.[].filename')
+          relevant=$(printf '%s\n' "$files" | grep -Ev '(^|/)(package-lock\.json|[^/]*\.lock)$|\.md$|(^|/)messages\.[^/]*\.xlf$' || true)
+          if [ -z "$relevant" ]; then
+            echo "Only lockfiles/docs/translations changed; skipping Copilot review."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Request Copilot review
+        if: steps.paths.outputs.skip != 'true'
+        env:
+          # If github.token can't request Copilot, add a fine-grained PAT
+          # (Pull requests: read/write) as COPILOT_REVIEW_TOKEN.
+          GH_TOKEN: ${{ secrets.COPILOT_REVIEW_TOKEN || github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: gh pr edit "$PR" --repo "$REPO" --add-reviewer "@copilot"
