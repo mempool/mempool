@@ -5,6 +5,8 @@ jest.mock('../../utils/axios-query', () => ({ query: jest.fn().mockResolvedValue
 jest.mock('../../repositories/PricesRepository', () => ({
   __esModule: true,
   MAX_PRICES: { USD: 100000000, EUR: 100000000, GBP: 100000000, CAD: 100000000, CHF: 100000000, AUD: 100000000, JPY: 10000000000 },
+  MAIN_CURRENCIES: ['USD', 'EUR', 'GBP', 'CAD', 'CHF', 'AUD', 'JPY'],
+  ADDITIONAL_CURRENCIES: [],
   default: {
     $getLatestPriceTime: jest.fn(),
     $savePrices: jest.fn(),
