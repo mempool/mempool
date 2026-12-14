@@ -190,6 +190,302 @@ export function parseMultisigScript(script: string): void | { m: number, n: numb
   return { m, n };
 }
 
+interface ParsedScriptOp {
+  op: number;
+  data: Uint8Array | null;
+}
+
+const BINOHASH_MIN_POOL = 50;
+const BINOHASH_MIN_COMMITMENTS = 8;
+const BINOHASH_DUMMY_MIN_BYTES = 9;
+const BINOHASH_DUMMY_MAX_BYTES = 12;
+const BINOHASH_PUZZLE_REACH = 3;
+const COMMITMENT_SIZE = 20;
+const PQSB_ROUND_LENGTH = 14;
+const PQSB_TAIL_RE = /78adabadad/i;
+const PQSB_MIN_STRUCTURAL_BYTES = 1000;
+const PQSB_MIN_PUSH20 = 20;
+
+const PQ_HASH_OPS = new Set<number>([
+  opcodes.OP_RIPEMD160,
+  opcodes.OP_SHA1,
+  opcodes.OP_SHA256,
+  opcodes.OP_HASH160,
+  opcodes.OP_HASH256,
+]);
+
+function parseScriptOps(bytes: Uint8Array): ParsedScriptOp[] {
+  const ops: ParsedScriptOp[] = [];
+  let i = 0;
+  while (i < bytes.length) {
+    const op = bytes[i++];
+    if (op > opcodes.OP_0 && op <= opcodes.OP_PUSHDATA4) {
+      let length = op;
+      if (op === opcodes.OP_PUSHDATA1) {
+        if (i + 1 > bytes.length) {
+          break;
+        }
+        length = bytes[i];
+        i += 1;
+      } else if (op === opcodes.OP_PUSHDATA2) {
+        if (i + 2 > bytes.length) {
+          break;
+        }
+        length = bytes[i] | (bytes[i + 1] << 8);
+        i += 2;
+      } else if (op === opcodes.OP_PUSHDATA4) {
+        if (i + 4 > bytes.length) {
+          break;
+        }
+        length = (bytes[i] | (bytes[i + 1] << 8) | (bytes[i + 2] << 16) | (bytes[i + 3] << 24)) >>> 0;
+        i += 4;
+      }
+      if (i + length > bytes.length) {
+        break;
+      }
+      ops.push({ op, data: bytes.subarray(i, i + length) });
+      i += length;
+    } else {
+      ops.push({ op, data: null });
+    }
+  }
+  return ops;
+}
+
+function smallScriptNumber(op: ParsedScriptOp | undefined, maxPushBytes: number): number | null {
+  if (!op) {
+    return null;
+  }
+  if (!op.data && op.op >= opcodes.OP_1 && op.op <= opcodes.OP_16) {
+    return op.op - opcodes.OP_1 + 1;
+  }
+  if (!op.data || op.data.length < 1 || op.data.length > maxPushBytes) {
+    return null;
+  }
+  let value = 0;
+  for (let i = 0; i < op.data.length; i++) {
+    value |= op.data[i] << (8 * i);
+  }
+  return value;
+}
+
+function isDummySignature(op: ParsedScriptOp): boolean {
+  const data = op.data;
+  return !!data
+    && data.length >= BINOHASH_DUMMY_MIN_BYTES
+    && data.length <= BINOHASH_DUMMY_MAX_BYTES
+    && data[0] === 0x30
+    && data[1] === data.length - 3
+    && data[2] === 0x02;
+}
+
+/** detects Binohash-family post-quantum locks (PQB, QSB, Binohash PoC, and variants) by their structural building blocks */
+export function isBinohashScript(hex: string | undefined): boolean {
+  if (!hex || hex.length < BINOHASH_MIN_POOL * BINOHASH_DUMMY_MIN_BYTES * 2 || hex.length % 2 !== 0 || hex.startsWith('6a')) {
+    return false;
+  }
+  const ops = parseScriptOps(Buffer.from(hex, 'hex'));
+
+  // 1. Nonce pools: runs of minimal DER dummy signatures (may interleave with 20-byte commitments or OP_1)
+  let poolTotal = 0;
+  let run = 0;
+  for (const op of ops) {
+    if (isDummySignature(op)) {
+      run++;
+    } else if (!(op.data?.length === COMMITMENT_SIZE || (!op.data && op.op === opcodes.OP_1))) {
+      if (run >= BINOHASH_MIN_POOL / 2) {
+        poolTotal += run;
+      }
+      run = 0;
+    }
+  }
+  if (run >= BINOHASH_MIN_POOL / 2) {
+    poolTotal += run;
+  }
+  if (poolTotal < BINOHASH_MIN_POOL) {
+    return false;
+  }
+
+  // 2. Digest rounds: CHECKMULTISIG(VERIFY) over >= 2 keys
+  let hasDigestRound = false;
+  // 3. Hash commitments: >= 8 `<hash op> EQUALVERIFY`
+  let commitments = 0;
+  // 4. Puzzle: hash-to-signature or signature-size check
+  let hasPuzzle = false;
+
+  for (let i = 0; i < ops.length; i++) {
+    const op = ops[i];
+    if (!op.data && (op.op === opcodes.OP_CHECKMULTISIG || op.op === opcodes.OP_CHECKMULTISIGVERIFY)) {
+      const count = smallScriptNumber(ops[i - 1], 1);
+      if (count !== null && count >= 2) {
+        hasDigestRound = true;
+      }
+    }
+    if (!op.data && PQ_HASH_OPS.has(op.op)) {
+      const next = ops[i + 1];
+      if (next && !next.data && next.op === opcodes.OP_EQUALVERIFY) {
+        commitments++;
+      }
+      if (!hasPuzzle) {
+        for (let k = 1; k <= BINOHASH_PUZZLE_REACH && i + k < ops.length; k++) {
+          const target = ops[i + k];
+          if (!target.data && (target.op === opcodes.OP_CHECKSIG || target.op === opcodes.OP_CHECKSIGVERIFY)) {
+            hasPuzzle = true;
+            break;
+          }
+        }
+      }
+    }
+    if (!hasPuzzle && !op.data && op.op === opcodes.OP_SIZE && !!ops[i + 1]?.data && !ops[i + 2]?.data && ops[i + 2]?.op === opcodes.OP_EQUALVERIFY) {
+      hasPuzzle = true;
+    }
+  }
+
+  return hasDigestRound && commitments >= BINOHASH_MIN_COMMITMENTS && hasPuzzle;
+}
+
+const isExactOp = (op: ParsedScriptOp | undefined, code: number): boolean => !!op && !op.data && op.op === code;
+
+/** detects PQSB (Practical Quantum Safe Bitcoin) locks: either the separator-swap round pattern or the structural PQSB shape (P2WSH or bare legacy) */
+export function isPqsbScript(hex: string | undefined): boolean {
+  if (!hex || hex.length < PQSB_ROUND_LENGTH * 2 || hex.length % 2 !== 0 || hex.startsWith('6a')) {
+    return false;
+  }
+  const hasRoundTail = PQSB_TAIL_RE.test(hex);
+  const maybeStructural = hex.length >= PQSB_MIN_STRUCTURAL_BYTES * 2;
+  if (!hasRoundTail && !maybeStructural) {
+    return false;
+  }
+  const ops = parseScriptOps(Buffer.from(hex, 'hex'));
+
+  if (hasRoundTail) {
+    for (let i = 0; i + PQSB_ROUND_LENGTH <= ops.length; i++) {
+      if (
+        isExactOp(ops[i], opcodes.OP_OVER)
+        && smallScriptNumber(ops[i + 1], 2) !== null
+        && isExactOp(ops[i + 2], opcodes.OP_PICK)
+        && isExactOp(ops[i + 3], opcodes.OP_CHECKSIGVERIFY)
+        && smallScriptNumber(ops[i + 4], 2) !== null
+        && isExactOp(ops[i + 5], opcodes.OP_PICK)
+        && isExactOp(ops[i + 6], opcodes.OP_SIZE)
+        && smallScriptNumber(ops[i + 7], 2) !== null
+        && isExactOp(ops[i + 8], opcodes.OP_EQUALVERIFY)
+        && isExactOp(ops[i + 9], opcodes.OP_OVER)
+        && isExactOp(ops[i + 10], opcodes.OP_CHECKSIGVERIFY)
+        && isExactOp(ops[i + 11], opcodes.OP_CODESEPARATOR)
+        && isExactOp(ops[i + 12], opcodes.OP_CHECKSIGVERIFY)
+        && isExactOp(ops[i + 13], opcodes.OP_CHECKSIGVERIFY)
+      ) {
+        return true;
+      }
+    }
+  }
+
+  if (maybeStructural) {
+    let push20Count = 0;
+    let hasCodeSeparator = false;
+    let hasSizeCheck = false;
+    let hasSigVerify = false;
+    for (let i = 0; i < ops.length; i++) {
+      const op = ops[i];
+      if (op.data?.length === COMMITMENT_SIZE) {
+        push20Count++;
+      } else if (!op.data) {
+        if (op.op === opcodes.OP_CODESEPARATOR) {
+          hasCodeSeparator = true;
+        } else if (op.op === opcodes.OP_CHECKSIGVERIFY || op.op === opcodes.OP_CHECKMULTISIGVERIFY) {
+          hasSigVerify = true;
+        } else if (op.op === opcodes.OP_SIZE && smallScriptNumber(ops[i + 1], 2) !== null && isExactOp(ops[i + 2], opcodes.OP_EQUALVERIFY)) {
+          hasSizeCheck = true;
+        }
+      }
+    }
+    if (push20Count >= PQSB_MIN_PUSH20 && hasCodeSeparator && hasSizeCheck && hasSigVerify) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+/** detects a post-quantum lock script (Binohash family or PQSB) */
+export function isPostQuantumScript(hex: string | undefined): boolean {
+  return isBinohashScript(hex) || isPqsbScript(hex);
+}
+
+function getLastPushHex(scriptHex: string | undefined): string | undefined {
+  if (!scriptHex || scriptHex.length < 2 || scriptHex.length % 2 !== 0) {
+    return undefined;
+  }
+  const ops = parseScriptOps(Buffer.from(scriptHex, 'hex'));
+  const last = ops[ops.length - 1];
+  return last?.data ? Buffer.from(last.data).toString('hex') : undefined;
+}
+
+function getTapscriptLeafHex(witness: string[] | undefined): string | undefined {
+  if (!witness || witness.length < 2) {
+    return undefined;
+  }
+  let end = witness.length;
+  if (witness[end - 1]?.startsWith('50')) {
+    end--;
+  }
+  if (end < 2) {
+    return undefined;
+  }
+  const controlBlock = witness[end - 1];
+  if (!controlBlock || controlBlock.length < 66) {
+    return undefined;
+  }
+  const leafVersion = parseInt(controlBlock.slice(0, 2), 16) & 0xfe;
+  if (leafVersion !== 0xc0) {
+    return undefined;
+  }
+  return witness[end - 2];
+}
+
+/** detects whether a transaction input spends a post-quantum lock (bare, P2WSH, P2SH-P2WSH, tapscript, or P2SH) */
+export function isPostQuantumInput(vin: {
+  prevout?: { scriptpubkey?: string; scriptpubkey_type?: string } | null;
+  witness?: string[];
+  scriptsig?: string;
+}): boolean {
+  const prevType = vin.prevout?.scriptpubkey_type;
+  if (prevType !== 'op_return' && isPostQuantumScript(vin.prevout?.scriptpubkey)) {
+    return true;
+  }
+  if (prevType === 'v0_p2wsh') {
+    return isPostQuantumScript(vin.witness?.[vin.witness.length - 1]);
+  }
+  if (prevType === 'p2sh') {
+    if (vin.witness?.length) {
+      return !!vin.scriptsig?.startsWith('220020') && isPostQuantumScript(vin.witness[vin.witness.length - 1]);
+    }
+    return isPostQuantumScript(getLastPushHex(vin.scriptsig));
+  }
+  if (prevType === 'v1_p2tr') {
+    return isPostQuantumScript(getTapscriptLeafHex(vin.witness));
+  }
+  if (!prevType) {
+    if (vin.witness?.length) {
+      if (isPostQuantumScript(vin.witness[vin.witness.length - 1])) {
+        return true;
+      }
+      if (isPostQuantumScript(getTapscriptLeafHex(vin.witness))) {
+        return true;
+      }
+    } else if (vin.scriptsig && vin.scriptsig.length >= PQSB_ROUND_LENGTH * 2) {
+      return isPostQuantumScript(getLastPushHex(vin.scriptsig));
+    }
+  }
+  return false;
+}
+
+/** detects whether a transaction output creates a bare post-quantum lock */
+export function isPostQuantumOutput(vout: { scriptpubkey?: string; scriptpubkey_type?: string }): boolean {
+  return vout.scriptpubkey_type !== 'op_return' && isPostQuantumScript(vout.scriptpubkey);
+}
+
 export function getVarIntLength(n: number): number {
   if (n < 0xfd) {
     return 1;
