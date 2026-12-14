@@ -26,7 +26,7 @@ export class StorageService {
       window.location.pathname.includes('pools') && key === 'miningWindowPreference'
     ) {
       // Visit a different graphs#fragment from last visit
-      if (fragment !== null && graphWindowPreference !== fragment) {
+      if (fragment && graphWindowPreference !== fragment) {
         this.setValue(key, fragment);
       }
     }
