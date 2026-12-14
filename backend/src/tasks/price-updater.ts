@@ -2,7 +2,7 @@ import * as fs from 'fs';
 import path from 'path';
 import config from '../config';
 import logger from '../logger';
-import PricesRepository, { ADDITIONAL_CURRENCIES, ApiPrice, MAIN_CURRENCIES, MAX_PRICES } from '../repositories/PricesRepository';
+import PricesRepository, { ADDITIONAL_CURRENCIES, ApiPrice, hasAdditionalCurrencies, MAIN_CURRENCIES, MAX_PRICES } from '../repositories/PricesRepository';
 import BitfinexApi from './price-feeds/bitfinex-api';
 import BitflyerApi from './price-feeds/bitflyer-api';
 import CoinbaseApi from './price-feeds/coinbase-api';
@@ -255,7 +255,7 @@ class PriceUpdater {
   }
 
   /**
-   * Fetch last BTC price from exchanges, average them, and save it in the database once every hour
+   * Fetch last BTC price from exchanges, average them, and save it in the database once every hour, unless the feed is Mempool Services
    * @asyncUnsafe
    */
   private async $updatePrice(): Promise<void> {
@@ -283,7 +283,7 @@ class PriceUpdater {
       await this.$setLatestPricesFromFeeds();
     }
 
-    if ((config.FIAT_PRICE.API_KEY || config.MEMPOOL_SERVICES.FIAT_PRICES) && this.latestPrices.USD > 0 && Object.keys(this.latestConversionsRatesFromFeed).length > 0) {
+    if (hasAdditionalCurrencies && this.latestPrices.USD > 0 && Object.keys(this.latestConversionsRatesFromFeed).length > 0) {
       for (const conversionCurrency of ADDITIONAL_CURRENCIES) {
         const price = getPriceFromUsd(this.latestPrices.USD, this.latestConversionsRatesFromFeed[conversionCurrency], conversionCurrency, 0);
         if (price !== -1) {

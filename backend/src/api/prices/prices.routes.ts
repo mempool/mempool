@@ -1,6 +1,7 @@
 import { Application, Request, Response } from 'express';
 import config from '../../config';
 import PricesRepository from '../../repositories/PricesRepository';
+import mempoolServicesApi from '../../tasks/price-feeds/mempool-services-api';
 import pricesUpdater from '../../tasks/price-updater';
 import { handleError } from '../../utils/api';
 
@@ -17,6 +18,11 @@ class PricesRoutes {
 
   private async $getHistoricalPrice(req: Request, res: Response): Promise<void> {
     try {
+      if (config.MEMPOOL_SERVICES.FIAT_PRICES && !await mempoolServicesApi.$isHistoryCopied()) {
+        handleError(req, res, 503, 'Prices are not available yet');
+        return;
+      }
+
       res.header('Pragma', 'public');
       res.header('Cache-control', 'public');
       res.setHeader('Expires', new Date(Date.now() + 1000 * 300).toUTCString());
