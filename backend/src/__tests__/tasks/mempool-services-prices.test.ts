@@ -11,6 +11,7 @@ jest.mock('../../repositories/PricesRepository', () => ({
   MAX_PRICES: { USD: 100000000, EUR: 100000000, GBP: 100000000, CAD: 100000000, CHF: 100000000, AUD: 100000000, JPY: 10000000000, BGN: 1000000000, BRL: 1000000000 },
   MAIN_CURRENCIES: ['USD', 'EUR', 'GBP', 'CAD', 'CHF', 'AUD', 'JPY'],
   ADDITIONAL_CURRENCIES: ['BGN', 'BRL'],
+  hasAdditionalCurrencies: true,
   default: {
     $getServicesRevision: jest.fn(),
     $setServicesRevision: jest.fn(),
@@ -55,6 +56,7 @@ beforeEach(() => {
   config.MEMPOOL_SERVICES.FIAT_PRICES = true;
   config.DATABASE.ENABLED = true;
   (priceUpdater as any).lastServicesSync = 0;
+  (mempoolServicesApi as any).historyCopied = false;
 });
 
 afterAll(() => {
@@ -104,7 +106,50 @@ describe('Copy of the fiat prices from Mempool Services', () => {
     expect(PricesRepository.$deleteAllPrices).toHaveBeenCalledTimes(1);
     expect((PricesRepository.$deleteAllPrices as jest.Mock).mock.invocationCallOrder[0])
       .toBeLessThan((PricesRepository.$saveServicesPrices as jest.Mock).mock.invocationCallOrder[0]);
-    expect((PricesRepository.$setServicesRevision as jest.Mock).mock.calls).toEqual([[2], [4]]);
+    expect((PricesRepository.$setServicesRevision as jest.Mock).mock.calls).toEqual([[4]]);
+  });
+
+  test('stores no revision when a copy from the start fails before its last page, so the next copy starts over', async () => {
+    storedRevision.mockResolvedValue(0);
+    mockQuery
+      .mockResolvedValueOnce(servicesPage(2, true, [servicesPrice(HOUR)]))
+      .mockRejectedValueOnce(new Error('503'));
+
+    expect(await mempoolServicesApi.$syncPrices()).toBe(false);
+
+    expect(PricesRepository.$setServicesRevision).not.toHaveBeenCalled();
+  });
+
+  test('stores the revision of a copy from the start that ends on a page without prices', async () => {
+    storedRevision.mockResolvedValue(0);
+    mockQuery
+      .mockResolvedValueOnce(servicesPage(2, true, [servicesPrice(HOUR)]))
+      .mockResolvedValueOnce(servicesPage(2, false, []));
+
+    expect(await mempoolServicesApi.$syncPrices()).toBe(true);
+
+    expect((PricesRepository.$setServicesRevision as jest.Mock).mock.calls).toEqual([[2]]);
+  });
+
+  test('asks for the stored revision until the history is copied, then remembers it', async () => {
+    storedRevision.mockResolvedValueOnce(0).mockResolvedValueOnce(4);
+
+    expect(await mempoolServicesApi.$isHistoryCopied()).toBe(false);
+    expect(await mempoolServicesApi.$isHistoryCopied()).toBe(true);
+    expect(await mempoolServicesApi.$isHistoryCopied()).toBe(true);
+
+    expect(storedRevision).toHaveBeenCalledTimes(2);
+  });
+
+  test('answers 503 without cache headers on historical-price until the first copy is complete', async () => {
+    storedRevision.mockResolvedValue(0);
+    const { route, req, res } = getHistoricalRoute({ timestamp: `${HOUR}` });
+
+    await route(req, res);
+
+    expect(res.status).toHaveBeenCalledWith(503);
+    expect(res.header).not.toHaveBeenCalled();
+    expect(PricesRepository.$getNearestHistoricalPrice).not.toHaveBeenCalled();
   });
 
   test('saves nothing when there is nothing new', async () => {
@@ -189,6 +234,17 @@ describe('Copy of the fiat prices from Mempool Services, edge cases', () => {
 
     expect(mockQuery).toHaveBeenCalledTimes(200);
     expect(PricesRepository.$setServicesRevision).toHaveBeenLastCalledWith(205);
+  });
+
+  test('gives up after 200 pages of a copy from the start without storing a revision', async () => {
+    storedRevision.mockResolvedValue(0);
+    let revision = 0;
+    mockQuery.mockImplementation(async () => servicesPage(++revision, true, [servicesPrice(HOUR)]));
+
+    expect(await mempoolServicesApi.$syncPrices()).toBe(false);
+
+    expect(mockQuery).toHaveBeenCalledTimes(200);
+    expect(PricesRepository.$setServicesRevision).not.toHaveBeenCalled();
   });
 
   test('does not delete the local history for prices that come without a newer revision', async () => {
@@ -464,6 +520,24 @@ describe('Price updater conversions with Mempool Services', () => {
   });
 });
 
+describe('Price updater without additional currencies', () => {
+  test('leaves the additional currencies untouched when the repository does not provide them', async () => {
+    const repositoryModule = require('../../repositories/PricesRepository');
+    repositoryModule.hasAdditionalCurrencies = false;
+    const before = { ...priceUpdater.getLatestPrices() };
+    (priceUpdater as any).cyclePosition = 0;
+    mockQuery.mockResolvedValueOnce({ time: HOUR, USD: 51234, rates: { BGN: 7, BRL: 9 } });
+
+    await (priceUpdater as any).$updatePrice();
+    repositoryModule.hasAdditionalCurrencies = true;
+
+    const after = priceUpdater.getLatestPrices();
+    expect(after.USD).toBe(51234);
+    expect(after.BGN).toBe(before.BGN);
+    expect(after.BRL).toBe(before.BRL);
+  });
+});
+
 describe('GET historical-price', () => {
   test('is registered when the database is enabled', () => {
     expect(getRoutePaths()).toContain(config.MEMPOOL.API_URL_PREFIX + 'historical-price');
@@ -490,6 +564,21 @@ describe('GET historical-price', () => {
     expect((PricesRepository as any)[method]).toHaveBeenCalledWith(...args);
     expect(res.status).toHaveBeenCalledWith(200);
     expect(res.send).toHaveBeenCalledWith({ prices: [] });
+  });
+
+  test.each([
+    ['the setting is off', false, 0],
+    ['a copy was completed', true, 3],
+  ])('answers normally with cache headers when %s', async (_name, enabled, revision) => {
+    config.MEMPOOL_SERVICES.FIAT_PRICES = enabled;
+    storedRevision.mockResolvedValue(revision);
+    const { route, res, req } = getHistoricalRoute({ timestamp: `${HOUR}` });
+    (PricesRepository.$getNearestHistoricalPrice as jest.Mock).mockResolvedValueOnce({ prices: [] });
+
+    await route(req, res);
+
+    expect(res.status).toHaveBeenCalledWith(200);
+    expect(res.header).toHaveBeenCalledWith('Cache-control', 'public');
   });
 
   test('answers 400 on a testnet', async () => {

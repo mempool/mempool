@@ -105,3 +105,52 @@ describe('PricesRepository.$updateMainCurrencyPrices', () => {
     expect(DB.query).not.toHaveBeenCalled();
   });
 });
+
+function loadRepository(apiKey: string, servicesPrices: boolean): { repository: typeof PricesRepository, db: jest.Mock } {
+  let loaded!: { repository: typeof PricesRepository, db: jest.Mock };
+  jest.isolateModules(() => {
+    const isolatedConfig = require('../../config').default;
+    isolatedConfig.FIAT_PRICE.API_KEY = apiKey;
+    isolatedConfig.MEMPOOL_SERVICES.FIAT_PRICES = servicesPrices;
+    loaded = {
+      repository: require('../../repositories/PricesRepository').default,
+      db: require('../../database').default.query,
+    };
+  });
+  return loaded;
+}
+
+describe('PricesRepository additional currencies', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  test.each([
+    ['an API key', 'key', false, true],
+    ['Mempool Services prices', '', true, true],
+    ['neither', '', false, false],
+  ])('includes the non-main currencies in the historical prices only with an API key or Mempool Services prices (%s)', async (_name, apiKey, servicesPrices, expected) => {
+    const { repository, db } = loadRepository(apiKey, servicesPrices);
+    db.mockResolvedValueOnce([[{ time: 1000, USD: 50000, EUR: 46000, BGN: 90000 }]]);
+
+    const result = await repository.$getHistoricalPrices();
+
+    expect(db.mock.calls[0][0].includes('BGN')).toBe(expected);
+    expect(Object.keys(result?.exchangeRates ?? {}).includes('USDBGN')).toBe(expected);
+    expect(result?.exchangeRates.USDEUR).toBe(0.92);
+  });
+
+  test.each([
+    ['an API key', 'key', false, true],
+    ['Mempool Services prices', '', true, true],
+    ['neither', '', false, false],
+  ])('includes the non-main currencies in the nearest historical price only with an API key or Mempool Services prices (%s)', async (_name, apiKey, servicesPrices, expected) => {
+    const { repository, db } = loadRepository(apiKey, servicesPrices);
+    db.mockResolvedValue([[{ time: 1000, USD: 50000, EUR: 46000, BGN: 90000 }]]);
+
+    const result = await repository.$getNearestHistoricalPrice(1000);
+
+    expect(db.mock.calls[0][0].includes('BGN')).toBe(expected);
+    expect(Object.keys(result?.exchangeRates ?? {}).includes('USDBGN')).toBe(expected);
+  });
+});

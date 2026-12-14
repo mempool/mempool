@@ -40,7 +40,9 @@ export interface ApiPrice {
   ZAR: number,
 }
 
-const ApiPriceFields = config.FIAT_PRICE.API_KEY ?
+export const hasAdditionalCurrencies = config.FIAT_PRICE.API_KEY || config.MEMPOOL_SERVICES.FIAT_PRICES;
+
+const ApiPriceFields = hasAdditionalCurrencies ?
     `
       UNIX_TIMESTAMP(time) as time,
       USD,
@@ -433,7 +435,7 @@ class PricesRepository {
 
       const computeFx = (usd: number, other: number): number => usd <= 0.05 ? 0 : Math.round(Math.max(other, 0) / usd * 100) / 100;
 
-      const exchangeRates: ExchangeRates = config.FIAT_PRICE.API_KEY ?
+      const exchangeRates: ExchangeRates = hasAdditionalCurrencies ?
         {
           USDEUR: computeFx(latestPrice.USD, latestPrice.EUR),
           USDGBP: computeFx(latestPrice.USD, latestPrice.GBP),
@@ -532,7 +534,7 @@ class PricesRepository {
       const computeFx = (usd: number, other: number): number =>
         usd <= 0 ? 0 : Math.round(Math.max(other, 0) / usd * 100) / 100;
 
-      const exchangeRates: ExchangeRates = config.FIAT_PRICE.API_KEY ?
+      const exchangeRates: ExchangeRates = hasAdditionalCurrencies ?
         {
           USDEUR: computeFx(latestPrice.USD, latestPrice.EUR),
           USDGBP: computeFx(latestPrice.USD, latestPrice.GBP),

@@ -14,6 +14,16 @@ interface ServicesPage {
 }
 
 class MempoolServicesApi {
+  private historyCopied = false;
+
+  /** @asyncUnsafe */
+  public async $isHistoryCopied(): Promise<boolean> {
+    if (!this.historyCopied) {
+      this.historyCopied = await PricesRepository.$getServicesRevision() > 0;
+    }
+    return this.historyCopied;
+  }
+
   /** @asyncUnsafe */
   public async $fetchLatestPrices(): Promise<{ prices: { [currency: string]: number }, rates: ConversionRates }> {
     const latest = await query(`${config.MEMPOOL_SERVICES.API}/fiat-prices/latest`, true) as ServicesRow & { rates?: { [currency: string]: number | null } };
@@ -44,6 +54,7 @@ class MempoolServicesApi {
     const firstValidTime = 1230768000;
     try {
       let revision = await PricesRepository.$getServicesRevision();
+      const firstCopy = revision === 0;
       let copied = 0;
       let more = true;
       let pages = 0;
@@ -73,8 +84,13 @@ class MempoolServicesApi {
         more = page.more === true && page.revision > revision;
         if (page.revision !== revision) {
           revision = page.revision;
-          await PricesRepository.$setServicesRevision(revision);
+          if (!firstCopy) {
+            await PricesRepository.$setServicesRevision(revision);
+          }
         }
+      }
+      if (firstCopy && revision > 0) {
+        await PricesRepository.$setServicesRevision(revision);
       }
       if (copied) {
         logger.debug(`Copied ${copied} fiat prices from Mempool Services`, logger.tags.mining);
