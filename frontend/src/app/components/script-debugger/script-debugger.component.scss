@@ -374,6 +374,17 @@
   background-size: calc(100% - var(--indent) / 2) 100%;
 }
 
+.line .section-name {
+  flex: none;
+  font-weight: 700;
+  user-select: none;
+}
+
+.brace {
+  font-weight: normal;
+  color: var(--grey);
+}
+
 .code-text {
   flex: none;
 }
@@ -393,6 +404,11 @@
   color: var(--transparent-fg);
 }
 
+.label-icon {
+  margin-right: 0.5ch;
+  color: var(--grey);
+}
+
 .expand {
   padding: 0 0.5ch;
   color: var(--info);
@@ -407,10 +423,6 @@
   color: var(--grey);
   font-style: italic;
   user-select: none;
-}
-
-.code-text + .comment {
-  margin-left: 2ch;
 }
 
 .fold-line:hover {
@@ -774,9 +786,5 @@
     position: relative;
     width: calc(1ch + 8px);
     margin: 0 -4px;
-  }
-
-  .code-text + .comment {
-    margin-left: 1ch;
   }
 }

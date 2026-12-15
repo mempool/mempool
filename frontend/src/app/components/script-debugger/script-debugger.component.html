@@ -74,6 +74,8 @@
                   <span class="fold-column">
                     @if (line.kind === 'fold' || line.foldStart) {
                       <button type="button" class="fold-toggle" [attr.aria-expanded]="line.kind !== 'fold'" (click)="toggleFold(line.opIndex)">{{ line.kind === 'fold' ? '▸' : '▾' }}</button>
+                    } @else if (line.section) {
+                      <button type="button" class="fold-toggle" tabindex="-1" aria-hidden="true" (click)="toggleSection(line.section)">{{ line.expanded ? '▾' : '▸' }}</button>
                     }
                   </span>
                   @if (line.indent) {
@@ -84,6 +86,9 @@
                       <span class="code-text">
                         @if (line.text) {
                           <span class="op-name op-{{ line.category }}" [class.empty]="line.empty" (mouseenter)="showCard(line, $event)" (mouseleave)="hideCard()">{{ line.text }}</span>&ngsp;
+                        }
+                        @if (labelIcons.get(line.label); as icon) {
+                          <span class="label-icon" role="img" [attr.aria-label]="line.label"><fa-icon [icon]="['fas', icon]" [fixedWidth]="true"></fa-icon></span>
                         }
                         @if (line.dataHead) {
                           <span class="data" (mouseenter)="showCard(line, $event)" (mouseleave)="hideCard()">{{ line.dataHead }}</span>
@@ -97,8 +102,6 @@
                       </span>
                       @if (line === current && hint) {
                         <span class="hint-slot"><span class="hint">{{ hint }}</span></span>
-                      } @else if (line.label) {
-                        <span class="comment">// {{ line.label }}</span>
                       }
                     }
                     @case ('data') {
@@ -108,7 +111,11 @@
                       <button type="button" class="comment fold-line" (click)="toggleFold(line.opIndex)">… {{ line.text }}</button>
                     }
                     @case ('section') {
-                      <span class="comment">// ------ {{ line.text }} ------</span>
+                      @if (line.section) {
+                        <button type="button" class="section-name" [attr.aria-expanded]="line.expanded" (click)="toggleSection(line.section)">{{ line.text }}&ngsp;<span class="brace">{{ line.brace }}</span></button>
+                      } @else {
+                        <span class="section-name">{{ line.text }}&ngsp;<span class="brace">{{ line.brace }}</span></span>
+                      }
                     }
                     @default {
                       <button type="button" class="step-line" [class.valid]="line.valid" [class.invalid]="line.valid === false" (click)="goTo(line.step)" (mouseenter)="showCard(line, $event)" (mouseleave)="hideCard()">{{ line.text }}</button>

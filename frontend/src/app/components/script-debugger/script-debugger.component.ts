@@ -96,7 +96,7 @@ const CODE_BOTTOM = 12;
 const CODE_MIN_CHARS = 16;
 const DATA_ROW_CHARS = 16; // what a row with a shortened value spends besides the value's two ends: a push opcode's name and the … button
 const CARD_GAP = 4;
-const NOT_COPIED = '.line-number, .fold-column, .comment, .hint-slot, .step-line, .expand[aria-expanded="true"]';
+const NOT_COPIED = '.line-number, .fold-column, .section-name, .comment, .hint-slot, .step-line, .expand[aria-expanded="true"]';
 const HEX_TOP = 28;
 const HEX_MIN_BYTES = 4;
 const HEX_EMPTY_PAD = 16;
@@ -178,6 +178,7 @@ export class ScriptDebuggerComponent implements OnChanges, AfterViewInit, AfterV
   private notExecutedLabel = $localize`:@@script-debugger.not-executed:not executed`;
   private expandedFolds = new Set<number>();
   private expandedData = new Set<number>();
+  private collapsedSections = new Set<ScriptSection>();
   private charW = SIZES.desktop.charW;
   private cellW = 0;
   private bytesPerRow = 16;
@@ -396,6 +397,7 @@ export class ScriptDebuggerComponent implements OnChanges, AfterViewInit, AfterV
     this.findFoldRuns();
     this.expandedFolds.clear();
     this.expandedData.clear();
+    this.collapsedSections.clear();
     this.steps = [];
     this.measure();
     this.rebuild();
@@ -556,6 +558,14 @@ export class ScriptDebuggerComponent implements OnChanges, AfterViewInit, AfterV
     this.rebuild();
   }
 
+  toggleSection(section: ScriptSection): void {
+    if (!this.collapsedSections.delete(section)) {
+      this.collapsedSections.add(section);
+    }
+    this.card = null;
+    this.rebuild();
+  }
+
   // Copies a selection spanning several code lines (event) as one "NAME data" line per op: the rows of an
   // expanded value are joined back into the value instead of being copied as separate lines
   onCopy(event: ClipboardEvent): void {
@@ -603,7 +613,7 @@ export class ScriptDebuggerComponent implements OnChanges, AfterViewInit, AfterV
     const { codeRowPx, codeRowChars } = this.isMobile ? SIZES.mobile : SIZES.desktop;
     const chars = Math.floor((pane.clientWidth - codeRowPx) / charW) - this.gutterChars - codeRowChars;
     const charsPerRow = Math.max(CODE_MIN_CHARS, chars - chars % 2);
-    const lineChars = this.isMobile ? chars + INDENT_CHARS : Infinity;
+    const lineChars = chars + INDENT_CHARS;
     const changed = charsPerRow !== this.charsPerRow || lineChars !== this.lineChars;
     this.charsPerRow = charsPerRow;
     this.lineChars = lineChars;
@@ -934,7 +944,9 @@ export class ScriptDebuggerComponent implements OnChanges, AfterViewInit, AfterV
         lines.push({ kind: 'handover', text: section === 'redeemscript' ? this.handoverLabels.p2sh : this.handoverLabels.witness, indent: 0 });
         handovers--;
       }
-      lines.push({ kind: 'section', text: this.sectionLabels[section], indent: 0 });
+      const collapsed = this.collapsedSections.has(section);
+      const header = lines.length;
+      lines.push({ kind: 'section', text: this.sectionLabels[section], indent: 0, section, expanded: !collapsed, brace: collapsed ? '{ … }' : '{' });
       const laid = layoutCodeSection(ops, i, {
         groupAt: at => this.blockOps(at),
         isFoldStart: at => this.foldRuns.has(at) && this.expandedFolds.has(at),
@@ -950,16 +962,21 @@ export class ScriptDebuggerComponent implements OnChanges, AfterViewInit, AfterV
       });
       for (const line of laid.lines) {
         if (line.kind !== 'data') {
-          this.lineByOp.set(line.opIndex, lines.length);
+          this.lineByOp.set(line.opIndex, collapsed ? header : lines.length);
         }
-        lines.push(line);
+        if (!collapsed) {
+          lines.push(line);
+        }
+      }
+      if (!collapsed) {
+        lines.push({ kind: 'section', text: '', indent: 0, brace: '}' });
       }
       i = laid.next;
     }
     // an empty redeem script has no ops, but its handover still happens
     if (this.program.emptyRedeem && handovers) {
       lines.push({ kind: 'handover', text: this.handoverLabels.p2sh, indent: 0 });
-      lines.push({ kind: 'section', text: $localize`:@@script-debugger.section.redeemscript-empty:Redeem script (empty)`, indent: 0 });
+      lines.push({ kind: 'section', text: $localize`:@@script-debugger.section.redeemscript-empty:Redeem script (empty)`, indent: 0, brace: '{ }' });
     }
     const last = steps[steps.length - 1];
     if (last?.opIndex === null && last.result) {

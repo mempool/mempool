@@ -1,9 +1,11 @@
-import { OP_ELSE, OP_ENDIF, OP_IF, OP_NOTIF, OpCategory, OPCODES, ScriptOp } from '@app/shared/script-vm';
+import { OP_ELSE, OP_ENDIF, OP_IF, OP_NOTIF, OpCategory, OPCODES, ScriptOp, ScriptSection } from '@app/shared/script-vm';
 
 export interface CodeLine {
   kind: 'section' | 'op' | 'data' | 'fold' | 'handover' | 'result';
   text: string;
   indent: number;
+  section?: ScriptSection;
+  brace?: '{' | '}' | '{ … }' | '{ }';
   opIndex?: number;
   category?: OpCategory;
   empty?: boolean;
@@ -40,14 +42,14 @@ export interface CodeOptions {
 const DATA_SLACK = 8;
 const DATA_ENDS_MIN = 4;
 const EXPAND_CHARS = 2;
-const COMMENT_CHARS = 4;
+const ICON_CHARS = 3;
 const DATA_ROW_MIN = 16;
 export const INDENT_CHARS = 2;
 export const VISIBLE_INDENT = 2; // levels left in view before the current line's code when the pane scrolls sideways to it
 
-// The lines of one section of ops, from ops[start]: one line per op, a single line for a folded run of not-executed
+// The lines inside the braces of one section of ops, from ops[start]: one line per op, a single line for a folded run of not-executed
 // ops, and the rows of a value expanded past its shortened form. options.groupAt(i) gives the ops drawn as one line at i,
-// and options.dataEnds how many characters a shortened value keeps at each end, fewer when its comment wouldn't fit in options.lineChars
+// and options.dataEnds how many characters a shortened value keeps at each end, fewer when its line, with the label's icon, wouldn't fit in options.lineChars
 export function layoutCodeSection(ops: ScriptOp[], start: number, options: CodeOptions): CodeSection {
   const section = ops[start].section;
   const lines: CodeLine[] = [];
@@ -57,7 +59,7 @@ export function layoutCodeSection(ops: ScriptOp[], start: number, options: CodeO
     const op = ops[i];
     const group = options.groupAt(i);
     if (group.length > 1) {
-      const indent = Math.min(depth, options.maxIndent);
+      const indent = 1 + Math.min(depth, options.maxIndent);
       lines.push({ kind: 'fold', text: options.foldLabel(group.length), indent, opIndex: i, notExecuted: true });
       i += group.length;
       continue;
@@ -73,15 +75,16 @@ export function layoutCodeSection(ops: ScriptOp[], start: number, options: CodeO
     if (op.code === OP_IF || op.code === OP_NOTIF) {
       depth++;
     }
-    const indent = Math.min(level, options.maxIndent);
+    const indent = 1 + Math.min(level, options.maxIndent);
     const notExecuted = options.notExecuted.has(i);
     const data = op.data ?? '';
     const text = op.code === null ? (data ? '' : options.emptyLabel) : op.name.replace(/^OP_/, '');
     const label = op.label ?? options.innerLabel(op);
     const indentChars = Math.min(indent, VISIBLE_INDENT) * INDENT_CHARS;
-    const usedChars = indentChars + (text ? text.length + 1 : 0) + EXPAND_CHARS + (label ? COMMENT_CHARS + label.length : 0);
-    const dataEnds = Math.max(DATA_ENDS_MIN, Math.min(Math.floor((options.lineChars - usedChars) / 2), options.dataEnds));
-    const expandable = data.length > 2 * dataEnds + DATA_SLACK;
+    const usedChars = indentChars + (text ? text.length + 1 : 0) + EXPAND_CHARS + (label ? ICON_CHARS : 0);
+    const dataChars = options.lineChars - usedChars;
+    const dataEnds = Math.max(DATA_ENDS_MIN, Math.min(Math.floor(dataChars / 2), options.dataEnds));
+    const expandable = data.length > Math.max(2 * dataEnds, Math.min(2 * dataEnds + DATA_SLACK, dataChars + EXPAND_CHARS));
     const expanded = expandable && options.expandedData.has(i);
     const shortened = expandable && !expanded;
     lines.push({
