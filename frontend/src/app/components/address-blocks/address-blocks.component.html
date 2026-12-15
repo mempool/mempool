@@ -31,7 +31,7 @@
           }
         </div>
         <button type="button" class="block-face" [class.partial]="group.partial" [style.background]="group.status.confirmed ? blockBackground : pendingBackground"
-          [attr.aria-pressed]="selectedGroup === group.id" (click)="selectGroup.emit(group.id)">
+          [attr.aria-pressed]="selectedGroup === group.id" (click)="selectGroup.emit({ id: group.id, moveFocus: true })">
           <span class="activity-direction">
             @if (group.sent && group.received) {
               <span class="direction-label" i18n="address.blocks.sent-received">Sent &amp; received</span>
@@ -80,3 +80,5 @@
     }
   </div>
 </section>
+<app-address-blocks-rail [groups]="groups" [selectedGroup]="selectedGroup" [loading]="loading" [fullyLoaded]="fullyLoaded" [blockBackground]="blockBackground" [pendingBackground]="pendingBackground"
+  (selectGroup)="selectGroup.emit($event)" (loadMore)="loadMore.emit(false)"></app-address-blocks-rail>

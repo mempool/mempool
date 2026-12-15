@@ -1,22 +1,12 @@
 @use './block-cube';
 
 :host {
-  display: block;
-  margin-bottom: 1.5rem;
-  scroll-margin-top: 90px;
-}
-
-// Keep the strip visible while scrolling through the transactions, below the site header,
-// on screens with room for it.
-@media (min-width: 768px) and (min-height: 700px) {
-  :host {
-    position: sticky;
-    top: var(--sticky-top, 0px);
-    z-index: 99;
-  }
+  display: contents; // lets the rail stick for the whole transaction list
 }
 
 .address-blocks {
+  margin-bottom: 1.5rem;
+  scroll-margin-top: 90px;
   padding: 1.25rem 1.25rem 0;
   background: var(--box-bg);
   border: 1px solid var(--secondary);
@@ -140,8 +130,7 @@
 .strip-loading { flex: 0 0 130px; display: flex; justify-content: center; margin-top: 30px; }
 
 @media (max-width: 575px) {
-  :host { scroll-margin-top: 120px; }
-  .address-blocks { padding: 1rem 0.75rem 0; }
+  .address-blocks { padding: 1rem 0.75rem 0; scroll-margin-top: 120px; }
   .activity-strip {
     padding-top: 0.75rem;
   }

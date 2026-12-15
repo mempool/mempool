@@ -1,0 +1,211 @@
+@use '../address-blocks/block-cube';
+
+$strip-margin: 1.5rem;
+
+:host {
+  --rail-height: 130px;
+  --active-size: 80px;
+  --face-center: 82px;
+  display: none;
+  height: var(--rail-height);
+  // Lies over the bottom of the regular strip without taking up space, so it replaces the strip
+  // without moving the page once it sticks.
+  margin-top: calc(-1 * (var(--rail-height) + #{$strip-margin}));
+  margin-bottom: $strip-margin;
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 150ms, visibility 150ms;
+
+  &.stuck {
+    visibility: visible;
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+
+@media (max-width: 700px) {
+  :host {
+    --rail-height: 126px;
+    --active-size: 76px;
+    --face-center: 80px;
+  }
+}
+
+// Landscape phones have no room for it.
+@media (min-height: 480px) {
+  :host {
+    display: block;
+    position: sticky;
+    top: var(--sticky-top, 0px);
+    z-index: 99;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :host { transition: none; }
+}
+
+.blocks-rail {
+  box-sizing: border-box;
+  height: 100%;
+  background: var(--box-bg);
+  border: 1px solid var(--secondary);
+  border-radius: 6px;
+}
+
+.activity-strip {
+  position: relative;
+  height: 100%;
+  overflow: hidden;
+  overflow: clip; // unlike hidden, it can't be scrolled by focusing a block at the edge
+  direction: ltr; // newest block on the left in every language
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: pan-y pinch-zoom;
+
+  &.dragging {
+    cursor: grabbing;
+
+    * { cursor: grabbing; }
+  }
+}
+
+.activity-block {
+  --side-width: calc(0.16 * var(--face-size));
+  position: absolute;
+  top: calc(var(--face-center) - var(--face-size) / 2);
+  left: calc(50% - (var(--face-size) - var(--side-width)) / 2);
+  width: var(--face-size);
+  height: var(--face-size);
+  padding: 0;
+  border: 0;
+  background: none;
+  // Theme text color, like the regular blocks, so light themes keep enough contrast.
+  color: var(--fg);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+
+  &:focus { outline: none; }
+  &:focus-visible .face-content { outline: 2px solid var(--fg); outline-offset: -2px; }
+}
+
+@media (hover: hover) {
+  .activity-strip:not(.dragging) .activity-block:hover .block-face { filter: brightness(1.3); }
+}
+
+.block-height {
+  position: absolute;
+  bottom: calc(1.192 * var(--face-size) + 2px);
+  // Centered over the whole cube, side included.
+  left: calc(50% - var(--side-width) / 2);
+  width: max-content;
+  transform: translateX(-50%);
+  color: var(--info);
+  font-size: 11px;
+  font-weight: normal;
+  line-height: 14px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  white-space: nowrap;
+
+  .pending & { color: inherit; }
+}
+
+.block-face {
+  --block-size: var(--face-size);
+  @include block-cube.faces;
+  position: absolute;
+  inset: 0;
+  transition: filter 120ms;
+
+  &::before {
+    // Keep the side distinct from the surrounding panel in dark themes.
+    filter: brightness(0.7);
+  }
+
+  .pending & {
+    &::after { background: var(--mempool-block-top); }
+    &::before { background: var(--mempool-block-side); }
+  }
+}
+
+.face-content {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+
+.activity, .inactive-count {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  white-space: nowrap;
+}
+
+.activity {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  row-gap: 4px;
+  width: calc(var(--active-size) - 2px);
+  font-size: 11px;
+  line-height: 1.2;
+  text-align: center;
+}
+
+.activity-direction {
+  overflow: hidden;
+  text-overflow: ellipsis;
+
+  &.mixed { font-size: 10px; letter-spacing: -0.25px; }
+}
+
+.net-amount {
+  display: flex;
+  justify-content: center;
+  font-size: 13px;
+  font-weight: bold;
+  font-variant-numeric: tabular-nums;
+
+  &.long { font-size: 11px; }
+
+  ::ng-deep .symbol { font-size: 9px; }
+}
+
+.inactive-count {
+  font-size: 11px;
+  font-weight: bold;
+}
+
+.gap-marker {
+  position: absolute;
+  top: var(--face-center);
+  left: 50%;
+  width: 2px;
+  height: 2px;
+  margin: -1px;
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow: -4px 0 currentColor, 4px 0 currentColor;
+  color: var(--transparent-fg);
+  opacity: 0.6;
+
+  &.pending-divider {
+    top: calc(var(--face-center) - 24px);
+    height: 48px;
+    margin: 0 -1px;
+    border-radius: 0;
+    background: repeating-linear-gradient(to bottom, var(--fg) 0 6px, transparent 6px 12px);
+    box-shadow: none;
+  }
+}
+
+.strip-loading {
+  position: absolute;
+  top: calc(var(--face-center) - 0.5rem);
+  left: calc(50% - 0.5rem);
+  line-height: 1;
+}

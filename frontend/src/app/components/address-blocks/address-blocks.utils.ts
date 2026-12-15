@@ -75,3 +75,10 @@ export function pendingBlockBackground(feeRates: number[], mempoolFeeColors: str
     ? `linear-gradient(to right, ${colors.join(', ')})`
     : colors[0] ?? 'var(--mempool-block-loading)';
 }
+
+// BTC amounts must fit on one line of the block, so use sats where BTC would round to zero
+// or be too long even without decimals.
+export function forceSats(net: number): boolean {
+  const btc = Math.abs(net) / 100_000_000;
+  return net !== 0 && (btc < 0.0005 || btc >= 99_999.5);
+}

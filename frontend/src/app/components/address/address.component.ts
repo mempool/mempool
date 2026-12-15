@@ -14,6 +14,7 @@ import { seoDescriptionNetwork } from '@app/shared/common.utils';
 import { AddressInformation } from '@interfaces/node-api.interface';
 import { AddressTypeInfo } from '@app/shared/address-utils';
 import { AddressBlockGroup, buildAddressBlockGroups } from '@components/address-blocks/address-blocks.utils';
+import { BlockSelection } from '@components/address-blocks/address-blocks.component';
 import { extractTapLeaves, fillTapTree, convertTextToBuffer, PsbtKeyValue } from '@app/shared/transaction.utils';
 import { PostQuantumScheme, postQuantumScheme, scriptHash } from '@app/shared/script.utils';
 
@@ -112,6 +113,8 @@ const STRIP_MIN_BLOCKS = 8;
 const STRIP_BLOCKS_PER_LOAD = 4;
 const STRIP_MAX_PAGES_PER_LOAD = 4;
 const STRIP_HISTORY_PAGE_SIZE = 25;
+// Space between the sticky strip and the header of the selected group.
+const STRIP_HEADER_GAP = 8;
 
 // Pending transactions first (newest seen first), then confirmed by block height, newest first.
 function compareAddressTransactions(a: Transaction, b: Transaction): number {
@@ -199,12 +202,23 @@ export class AddressComponent implements OnInit, OnDestroy {
   private stripHistoryCursor: string | null = null;
   private stripHistorySubscription: Subscription;
   private scrollSpyFrame = 0;
-  private scrollSpyPausedUntil = 0;
+  private selectionScrollY: number | null = null;
+  private selectionScrollTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly onPageScroll = (): void => {
+    if (this.selectionScrollTimer !== null) {
+      this.waitForSelectionScroll();
+      return;
+    }
     this.scrollSpyFrame ||= requestAnimationFrame(() => {
       this.scrollSpyFrame = 0;
       this.selectBlockGroupInView();
     });
+  };
+  private readonly onUserScroll = (event: Event): void => {
+    // A user scroll takes over from the one started by a selection.
+    if (!(event instanceof WheelEvent && Math.abs(event.deltaX) > Math.abs(event.deltaY))) {
+      this.stopWaitingForSelectionScroll();
+    }
   };
   chainStats: AddressStats;
   mempoolStats: AddressStats;
@@ -232,7 +246,11 @@ export class AddressComponent implements OnInit, OnDestroy {
   ) { }
 
   ngOnInit(): void {
-    this.zone.runOutsideAngular(() => window.addEventListener('scroll', this.onPageScroll, { passive: true }));
+    this.zone.runOutsideAngular(() => {
+      window.addEventListener('scroll', this.onPageScroll, { passive: true });
+      window.addEventListener('wheel', this.onUserScroll, { passive: true });
+      window.addEventListener('touchmove', this.onUserScroll, { passive: true });
+    });
     this.network = this.stateService.network;
     this.networkChangeSubscription = this.stateService.networkChanged$.subscribe((network) => {
       this.network = network;
@@ -716,9 +734,9 @@ export class AddressComponent implements OnInit, OnDestroy {
     this.isLoadingStripHistory = false;
   }
 
-  // Bottom edge of the block strip once it sticks below the site header, or null when it doesn't stick.
+  // Bottom edge of the compact block rail once it sticks below the site header, or null when it doesn't stick.
   private stickyStripBottom(): number | null {
-    const strip = this.elementRef.nativeElement.querySelector<HTMLElement>('app-address-blocks');
+    const strip = this.elementRef.nativeElement.querySelector<HTMLElement>('app-address-blocks-rail');
     if (!strip) {
       return null;
     }
@@ -728,9 +746,11 @@ export class AddressComponent implements OnInit, OnDestroy {
 
   // While scrolling through the transactions, select the block of the group shown below the strip.
   private selectBlockGroupInView(): void {
-    if (Date.now() < this.scrollSpyPausedUntil) {
+    // Keep the block the user picked until they scroll away from it.
+    if (this.selectionScrollY !== null && Math.abs(window.scrollY - this.selectionScrollY) < 2) {
       return;
     }
+    this.selectionScrollY = null;
     const stripBottom = this.stickyStripBottom();
     if (!this.showBlockGroups || stripBottom === null) {
       return;
@@ -738,27 +758,48 @@ export class AddressComponent implements OnInit, OnDestroy {
     const headers = this.elementRef.nativeElement.querySelectorAll<HTMLElement>('app-address-block-group-header');
     let current = headers[0]?.dataset.blockGroup ?? null;
     for (const header of headers) {
-      if (header.getBoundingClientRect().top > stripBottom + 16) {
+      if (header.getBoundingClientRect().top > stripBottom + STRIP_HEADER_GAP + 1) {
         break;
       }
       current = header.dataset.blockGroup;
+    }
+    // The last groups may be too short to ever reach the strip.
+    const page = document.documentElement;
+    if (headers.length && this.fullyLoaded && window.scrollY > 0 && window.scrollY + window.innerHeight >= page.scrollHeight - 2) {
+      current = headers[headers.length - 1].dataset.blockGroup;
     }
     if (current && current !== this.selectedBlockGroup) {
       this.zone.run(() => this.selectedBlockGroup = current);
     }
   }
 
-  selectBlockGroup(id: string): void {
+  selectBlockGroup({ id, moveFocus }: BlockSelection): void {
     this.selectedBlockGroup = id;
-    this.scrollSpyPausedUntil = Date.now() + 1000;
     const header = this.elementRef.nativeElement.querySelector<HTMLElement>(`app-address-block-group-header[data-block-group="${CSS.escape(id)}"]`);
     const stripBottom = this.stickyStripBottom();
     if (header && stripBottom !== null) {
       // Land the header right below the sticky strip instead of behind it.
-      header.style.scrollMarginTop = `${stripBottom + 8}px`;
+      header.style.scrollMarginTop = `${stripBottom + STRIP_HEADER_GAP}px`;
     }
     header?.scrollIntoView({ block: 'start' });
-    header?.focus({ preventScroll: true });
+    this.waitForSelectionScroll();
+    if (moveFocus) {
+      header?.focus({ preventScroll: true });
+    }
+  }
+
+  // The page scrolls smoothly, so ignore the groups it passes on the way to the selected one.
+  private waitForSelectionScroll(): void {
+    clearTimeout(this.selectionScrollTimer);
+    this.zone.runOutsideAngular(() => this.selectionScrollTimer = setTimeout(() => {
+      this.selectionScrollTimer = null;
+      this.selectionScrollY = window.scrollY;
+    }, 150));
+  }
+
+  private stopWaitingForSelectionScroll(): void {
+    clearTimeout(this.selectionScrollTimer);
+    this.selectionScrollTimer = null;
   }
 
   loadMore(): void {
@@ -1056,6 +1097,9 @@ export class AddressComponent implements OnInit, OnDestroy {
 
   ngOnDestroy(): void {
     window.removeEventListener('scroll', this.onPageScroll);
+    window.removeEventListener('wheel', this.onUserScroll);
+    window.removeEventListener('touchmove', this.onUserScroll);
+    this.stopWaitingForSelectionScroll();
     this.stripHistorySubscription?.unsubscribe();
     cancelAnimationFrame(this.scrollSpyFrame);
     this.mainSubscription.unsubscribe();
