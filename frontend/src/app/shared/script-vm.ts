@@ -1,6 +1,5 @@
 import { hash as sha256 } from '@app/shared/sha256';
-import { ripemd160 } from '@app/shared/ripemd160';
-import { sha1 } from '@app/shared/sha1';
+import { ripemd160, sha1 } from '@noble/hashes/legacy.js';
 import { hexStringToUint8Array, uint8ArrayToHexString, isDERSig, isWitnessProgram, parseTaproot } from '@app/shared/transaction.utils';
 import { isPoint } from '@app/shared/script.utils';
 import { SigChecker, SigResult, SigVersion } from '@app/shared/sighash';
