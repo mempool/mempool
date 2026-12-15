@@ -86,18 +86,16 @@ const BOX_GAP = 18;
 // codeRowChars is the same in characters, besides the line number: the fold column, the indent of a value's rows and a right margin
 // paneH is the script pane's maximum height until it's expanded: on desktop a whole P2PKH or P2WPKH fits without scrolling
 const SIZES = {
-  desktop: { font: 16, charW: 10.5, rowH: 30, segH: 22, hexFont: 16, lineH: 24, codeFont: 14, codeRowPx: 32, codeRowChars: 6, dataEndsMax: 16, paneH: 430 },
-  mobile: { font: 14, charW: 9.2, rowH: 32, segH: 24, hexFont: 14, lineH: 28, codeFont: 11, codeRowPx: 20, codeRowChars: 5, dataEndsMax: 7, paneH: 250 }, // taller lines, easier to tap
+  desktop: { font: 16, charW: 10.5, rowH: 30, segH: 22, hexFont: 16, lineH: 24, codeFont: 14, codeRowPx: 32, codeRowChars: 6, dataEndsMax: 16, paneH: 396 },
+  mobile: { font: 14, charW: 9.2, rowH: 32, segH: 24, hexFont: 14, lineH: 28, codeFont: 11, codeRowPx: 20, codeRowChars: 5, dataEndsMax: 7, paneH: 216 }, // taller lines, easier to tap
 };
 const PANE_EXPANSION = 1.5;
 const PANE_EXPANDABLE_FROM = 1.5; // a script only slightly taller than the pane just scrolls
-const CODE_TOP = 34; // clears the view toggle
 const CODE_BOTTOM = 12;
 const CODE_MIN_CHARS = 16;
 const DATA_ROW_CHARS = 16; // what a row with a shortened value spends besides the value's two ends: a push opcode's name and the … button
 const CARD_GAP = 4;
 const NOT_COPIED = '.line-number, .fold-column, .section-name, .comment, .hint-slot, .step-line, .expand[aria-expanded="true"]';
-const HEX_TOP = 28;
 const HEX_MIN_BYTES = 4;
 const HEX_EMPTY_PAD = 16;
 const HEX_MARKER_INSET = 12;
@@ -160,13 +158,13 @@ export class ScriptDebuggerComponent implements OnChanges, AfterViewInit, AfterV
   codeFont = SIZES.desktop.codeFont;
   private paneH = SIZES.desktop.paneH;
   readonly hexGap = HEX_GAP;
-  readonly codeTop = CODE_TOP;
   paneExpanded = false;
   view: 'code' | 'hex' = 'code';
   tooltipHidden = false;
   lines: CodeLine[] = [];
   visibleLines: CodeLine[] = [];
   windowTop = 0;
+  pinnedSection: CodeLine | null = null; // header of the section at the top of the pane, once it has scrolled out of view
   gutterChars = 1;
   card: Card | null = null;
   private lineByOp = new Map<number, number>();
@@ -467,11 +465,14 @@ export class ScriptDebuggerComponent implements OnChanges, AfterViewInit, AfterV
     const shortened = this.view === 'hex'
       ? this.currentBlock?.segments.some(segment => segment.kind === 'elided')
       : line?.expandable && !line.expanded;
-    return hex && shortened ? `${hex.slice(0, TOOLTIP_HEX_ENDS)}…${hex.slice(-TOOLTIP_HEX_ENDS)}` : undefined;
+    if (!hex || !shortened) {
+      return undefined;
+    }
+    return hex.length > 2 * TOOLTIP_HEX_ENDS ? `${hex.slice(0, TOOLTIP_HEX_ENDS)}…${hex.slice(-TOOLTIP_HEX_ENDS)}` : hex;
   }
 
   get codeHeight(): number {
-    return CODE_TOP + this.lines.length * this.lineH + CODE_BOTTOM;
+    return this.lines.length * this.lineH + CODE_BOTTOM;
   }
 
   get paneMaxHeight(): number {
@@ -563,6 +564,13 @@ export class ScriptDebuggerComponent implements OnChanges, AfterViewInit, AfterV
       this.collapsedSections.add(section);
     }
     this.card = null;
+    const pane = this.scriptPane?.nativeElement;
+    const headerTop = this.lines.findIndex(line => line.section === section) * this.lineH;
+    if (pane && pane.scrollTop > headerTop) {
+      // toggled from the pinned header, which goes away once the real one is back in view
+      pane.scrollTop = headerTop;
+      this.host.nativeElement.focus({ preventScroll: true });
+    }
     this.rebuild();
   }
 
@@ -979,7 +987,7 @@ export class ScriptDebuggerComponent implements OnChanges, AfterViewInit, AfterV
       lines.push({ kind: 'section', text: $localize`:@@script-debugger.section.redeemscript-empty:Redeem script (empty)`, indent: 0, brace: '{ }' });
     }
     const last = steps[steps.length - 1];
-    if (last?.opIndex === null && last.result) {
+    if (last?.result) {
       const valid = last.result === 'valid';
       lines.push({ kind: 'result', text: valid ? this.endLabels.valid : this.endLabels.invalid, indent: 0, valid });
     }
@@ -989,7 +997,7 @@ export class ScriptDebuggerComponent implements OnChanges, AfterViewInit, AfterV
     const ops = this.program.ops;
     let handovers = steps.filter(step => step.opIndex === null && !step.result).length;
 
-    let y = PAD + HEX_TOP;
+    let y = PAD;
     let maxRight = 0;
     let i = 0;
     while (i < ops.length) {
@@ -1021,7 +1029,7 @@ export class ScriptDebuggerComponent implements OnChanges, AfterViewInit, AfterV
       y += 2 * BOX_PAD + BOX_GAP;
     }
     const last = steps[steps.length - 1];
-    if (last?.opIndex === null && last.result) {
+    if (last?.result) {
       this.addChip(y, last.result === 'valid' ? this.endLabels.valid : this.endLabels.invalid, last.result);
       y += CHIP_H + BOX_GAP;
     }
@@ -1059,15 +1067,27 @@ export class ScriptDebuggerComponent implements OnChanges, AfterViewInit, AfterV
     this.chips.push({ x: PAD + BOX_PAD, y, width: this.textWidth(label, CHIP_FONT) + 24, label, kind, step: -1 });
   }
 
-  // pick the lines, or the blocks and boxes, within RENDER_MARGIN of the script pane's visible part; true when that changed
+  private findPinnedSection(scrollTop: number): CodeLine | null {
+    for (let i = Math.floor(scrollTop / this.lineH) - 1; i >= 0; i--) {
+      if (this.lines[i]?.section) {
+        return this.lines[i];
+      }
+    }
+    return null;
+  }
+
+  // pick the lines (and the pinned section), or the blocks and boxes, within RENDER_MARGIN of the script pane's visible part; true when that changed
   private updateWindow(): boolean {
     const pane = this.scriptPane?.nativeElement;
     const top = (pane?.scrollTop ?? 0) - RENDER_MARGIN;
     const bottom = (pane?.scrollTop ?? 0) + (pane?.clientHeight || 400) + RENDER_MARGIN;
     if (this.view === 'code') {
-      const first = Math.max(0, Math.floor((top - CODE_TOP) / this.lineH));
-      const end = Math.min(this.lines.length, Math.ceil((bottom - CODE_TOP) / this.lineH));
-      if (this.visibleLines[0] !== this.lines[first] || this.visibleLines.length !== end - first || !this.visibleLines.length) {
+      const first = Math.max(0, Math.floor(top / this.lineH));
+      const end = Math.min(this.lines.length, Math.ceil(bottom / this.lineH));
+      const pinned = this.findPinnedSection(pane?.scrollTop ?? 0);
+      const pinnedChanged = pinned !== this.pinnedSection;
+      this.pinnedSection = pinned;
+      if (pinnedChanged || this.visibleLines[0] !== this.lines[first] || this.visibleLines.length !== end - first || !this.visibleLines.length) {
         this.visibleLines = this.lines.slice(first, end);
         this.windowTop = first * this.lineH;
         this.cd.markForCheck();
@@ -1173,7 +1193,7 @@ export class ScriptDebuggerComponent implements OnChanges, AfterViewInit, AfterV
     const pane = this.scriptPane?.nativeElement;
     const anchor = this.anchor;
     const line = this.currentLine;
-    const centre = this.view === 'code' ? (line === -1 ? null : CODE_TOP + (line + 0.5) * this.lineH) : anchor && anchor.y + anchor.h / 2;
+    const centre = this.view === 'code' ? (line === -1 ? null : (line + 0.5) * this.lineH) : anchor && anchor.y + anchor.h / 2;
     if (pane && typeof centre === 'number' && !this.destroyed) {
       this.paneWidth = pane.clientWidth;
       if (pane.scrollHeight > pane.clientHeight || pane.scrollWidth > pane.clientWidth) {
@@ -1187,8 +1207,9 @@ export class ScriptDebuggerComponent implements OnChanges, AfterViewInit, AfterV
     this.updateScrollState();
   }
 
-  trackByLine(_: number, line: CodeLine): CodeLine {
-    return line;
+  // folding or expanding makes new lines: the clicked one must keep its element, or it loses focus and the arrow keys stop
+  trackByLine(line: CodeLine): CodeLine | ScriptSection | number {
+    return line.kind === 'data' ? line : line.section ?? line.opIndex ?? line;
   }
 
   trackByIndex(index: number): number {

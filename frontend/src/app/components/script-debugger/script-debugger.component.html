@@ -12,7 +12,16 @@
 <div class="box">
   <div class="debugger" *ngIf="program; else unsupported">
     <div class="pane-wrap script-wrap">
-      <div class="pane-controls">
+      <div class="pane-controls" [class.over-code]="view === 'code' && pinnedSection">
+        @if (view === 'code' && pinnedSection; as pinned) {
+          <div class="line pinned-section" [style.--line-h.px]="lineH" [style.--gutter-ch]="gutterChars" [style.font-size.px]="codeFont">
+            <span class="line-number"></span>
+            <span class="fold-column">
+              <button type="button" class="fold-toggle" tabindex="-1" aria-hidden="true" (click)="toggleSection(pinned.section)">{{ pinned.expanded ? '▾' : '▸' }}</button>
+            </span>
+            <button type="button" class="section-name" [attr.aria-expanded]="pinned.expanded" (click)="toggleSection(pinned.section)">{{ pinned.text }}&ngsp;<span class="brace">{{ pinned.brace }}</span></button>
+          </div>
+        }
         <button type="button" class="btn btn-secondary btn-xs" [disabled]="index === 0" (click)="prev()" i18n-aria-label="script-debugger.previous-step" aria-label="Previous step">
           <fa-icon [icon]="['fas', 'angle-left']" [fixedWidth]="true"></fa-icon>
         </button>
@@ -27,7 +36,7 @@
           }
         </button>
       </div>
-      <div class="script-pane fade-edges" #scriptPane [style.max-height.px]="paneMaxHeight">
+      <div class="script-pane" #scriptPane [style.max-height.px]="paneMaxHeight">
         @if (view === 'hex') {
           <svg [attr.width]="svgWidth" [attr.height]="svgHeight" [style.--hex-font.px]="hexFont" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
             <g *ngFor="let box of visibleBoxes; trackBy: trackByIndex" class="section-box">
@@ -60,8 +69,8 @@
         } @else {
           @let current = lines[currentLine];
           <div class="code" (copy)="onCopy($event)" [style.height.px]="codeHeight" [style.--line-h.px]="lineH" [style.--gutter-ch]="gutterChars" [style.font-size.px]="codeFont">
-            <div class="code-window" [style.transform]="'translateY(' + (codeTop + windowTop) + 'px)'">
-              @for (line of visibleLines; track line) {
+            <div class="code-window" [style.transform]="'translateY(' + windowTop + 'px)'">
+              @for (line of visibleLines; track trackByLine(line)) {
                 <div class="line line-{{ line.kind }}"
                   [class.current]="line === current"
                   [class.error]="line === current && step?.error"
@@ -73,7 +82,7 @@
                   }
                   <span class="fold-column">
                     @if (line.kind === 'fold' || line.foldStart) {
-                      <button type="button" class="fold-toggle" [attr.aria-expanded]="line.kind !== 'fold'" (click)="toggleFold(line.opIndex)">{{ line.kind === 'fold' ? '▸' : '▾' }}</button>
+                      <button type="button" class="fold-toggle" [attr.aria-expanded]="line.kind !== 'fold'" [attr.aria-label]="line.kind === 'fold' ? line.text : null" (click)="toggleFold(line.opIndex)">{{ line.kind === 'fold' ? '▸' : '▾' }}</button>
                     } @else if (line.section) {
                       <button type="button" class="fold-toggle" tabindex="-1" aria-hidden="true" (click)="toggleSection(line.section)">{{ line.expanded ? '▾' : '▸' }}</button>
                     }
@@ -100,15 +109,12 @@
                           <span class="data">{{ line.dataTail }}</span>
                         }
                       </span>
-                      @if (line === current && hint) {
-                        <span class="hint-slot"><span class="hint">{{ hint }}</span></span>
-                      }
                     }
                     @case ('data') {
                       <span class="code-text data">{{ line.text }}</span>
                     }
                     @case ('fold') {
-                      <button type="button" class="comment fold-line" (click)="toggleFold(line.opIndex)">… {{ line.text }}</button>
+                      <span class="comment fold-line" (click)="toggleFold(line.opIndex)">… {{ line.text }}</span>
                     }
                     @case ('section') {
                       @if (line.section) {
@@ -120,6 +126,9 @@
                     @default {
                       <button type="button" class="step-line" [class.valid]="line.valid" [class.invalid]="line.valid === false" (click)="goTo(line.step)" (mouseenter)="showCard(line, $event)" (mouseleave)="hideCard()">{{ line.text }}</button>
                     }
+                  }
+                  @if (line === current && hint && (line.kind === 'op' || line.step !== undefined)) {
+                    <span class="hint-slot"><span class="hint">{{ hint }}</span></span>
                   }
                 </div>
               }

@@ -425,8 +425,12 @@
   user-select: none;
 }
 
-.fold-line:hover {
-  color: var(--fg);
+.fold-line {
+  cursor: pointer;
+
+  &:hover {
+    color: var(--fg);
+  }
 }
 
 .step-line {
@@ -488,12 +492,31 @@
 }
 
 .pane-controls {
-  position: absolute;
-  top: 6px;
-  right: 8px;
-  z-index: 1;
   display: flex;
+  align-items: center;
+  justify-content: flex-end;
   gap: 4px;
+  height: 34px;
+  padding-right: 8px;
+
+  .btn {
+    flex: none;
+  }
+
+  &.over-code {
+    position: relative;
+    z-index: 1;
+    box-shadow: 0 3px 4px -2px rgba(0, 0, 0, 0.7);
+  }
+}
+
+.pinned-section {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-family: monospace;
+  line-height: var(--line-h);
+  color: var(--fg);
 }
 
 // handover and end steps
@@ -730,7 +753,8 @@
     height: 220px; // about 6 items
   }
 
-  .code {
+  .code,
+  .pinned-section {
     --number-width: calc((var(--gutter-ch) + 1) * 1ch + 8px);
   }
 
