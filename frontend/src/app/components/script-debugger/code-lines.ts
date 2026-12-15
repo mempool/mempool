@@ -29,6 +29,7 @@ export interface CodeOptions {
   notExecuted: Set<number>;
   expandedData: Set<number>;
   charsPerRow: number;
+  lineChars: number;
   dataEnds: number;
   maxIndent: number;
   emptyLabel: string;
@@ -37,10 +38,16 @@ export interface CodeOptions {
 }
 
 const DATA_SLACK = 8;
+const DATA_ENDS_MIN = 4;
+const EXPAND_CHARS = 2;
+const COMMENT_CHARS = 4;
+const DATA_ROW_MIN = 16;
+export const INDENT_CHARS = 2;
+export const VISIBLE_INDENT = 2; // levels left in view before the current line's code when the pane scrolls sideways to it
 
 // The lines of one section of ops, from ops[start]: one line per op, a single line for a folded run of not-executed
 // ops, and the rows of a value expanded past its shortened form. options.groupAt(i) gives the ops drawn as one line at i,
-// and options.dataEnds how many characters a shortened value keeps at each end
+// and options.dataEnds how many characters a shortened value keeps at each end, fewer when its comment wouldn't fit in options.lineChars
 export function layoutCodeSection(ops: ScriptOp[], start: number, options: CodeOptions): CodeSection {
   const section = ops[start].section;
   const lines: CodeLine[] = [];
@@ -69,27 +76,34 @@ export function layoutCodeSection(ops: ScriptOp[], start: number, options: CodeO
     const indent = Math.min(level, options.maxIndent);
     const notExecuted = options.notExecuted.has(i);
     const data = op.data ?? '';
-    const expandable = data.length > 2 * options.dataEnds + DATA_SLACK;
+    const text = op.code === null ? (data ? '' : options.emptyLabel) : op.name.replace(/^OP_/, '');
+    const label = op.label ?? options.innerLabel(op);
+    const indentChars = Math.min(indent, VISIBLE_INDENT) * INDENT_CHARS;
+    const usedChars = indentChars + (text ? text.length + 1 : 0) + EXPAND_CHARS + (label ? COMMENT_CHARS + label.length : 0);
+    const dataEnds = Math.max(DATA_ENDS_MIN, Math.min(Math.floor((options.lineChars - usedChars) / 2), options.dataEnds));
+    const expandable = data.length > 2 * dataEnds + DATA_SLACK;
     const expanded = expandable && options.expandedData.has(i);
     const shortened = expandable && !expanded;
     lines.push({
       kind: 'op',
-      text: op.code === null ? (data ? '' : options.emptyLabel) : op.name.replace(/^OP_/, ''),
+      text,
       indent,
       opIndex: i,
       category: op.code === null ? 'push' : OPCODES[op.code].category,
       empty: op.code === null && !data,
-      dataHead: expanded ? '' : shortened ? data.slice(0, options.dataEnds) : data,
-      dataTail: shortened ? data.slice(-options.dataEnds) : '',
+      dataHead: expanded ? '' : shortened ? data.slice(0, dataEnds) : data,
+      dataTail: shortened ? data.slice(-dataEnds) : '',
       expandable,
       expanded,
-      label: op.label ?? options.innerLabel(op),
+      label,
       notExecuted,
       foldStart: options.isFoldStart(i),
     });
     if (expanded) {
-      for (let at = 0; at < data.length; at += options.charsPerRow) {
-        lines.push({ kind: 'data', text: data.slice(at, at + options.charsPerRow), indent: indent + 1, opIndex: i, notExecuted });
+      const roomChars = Math.min(options.charsPerRow, options.lineChars - indentChars - INDENT_CHARS);
+      const rowChars = Math.max(DATA_ROW_MIN, roomChars - roomChars % 2);
+      for (let at = 0; at < data.length; at += rowChars) {
+        lines.push({ kind: 'data', text: data.slice(at, at + rowChars), indent: indent + 1, opIndex: i, notExecuted });
       }
     }
     i++;

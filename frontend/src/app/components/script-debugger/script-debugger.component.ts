@@ -5,7 +5,7 @@ import { BudgetExceeded, buildProgram, HASH_OPS, isHandover, OpCategory, OPCODES
 import { TxSigChecker } from '@app/shared/sighash';
 import { HEX_CHARS_PER_BYTE, HEX_EMPTY_LABEL, HEX_GAP, layoutHexSection } from '@components/script-debugger/hex-layout';
 import type { HexBlock, HexSection } from '@components/script-debugger/hex-layout';
-import { layoutCodeSection } from '@components/script-debugger/code-lines';
+import { INDENT_CHARS, VISIBLE_INDENT, layoutCodeSection } from '@components/script-debugger/code-lines';
 import type { CodeLine } from '@components/script-debugger/code-lines';
 
 interface Block extends HexBlock {
@@ -82,18 +82,16 @@ const RENDER_MARGIN = 2000; // px drawn above and below the visible part of the 
 const MAX_INDENT_LEVELS = 20;
 const BOX_GAP = 18;
 // sizes: desktop, mobile; charW is a fallback estimate of the bold label font's character width when text can't be measured (SSR)
+// codeRowPx is what a code row spends outside its text in pixels: the line number's padding and the row's own
+// codeRowChars is the same in characters, besides the line number: the fold column, the indent of a value's rows and a right margin
 const SIZES = {
-  desktop: { font: 16, charW: 10.5, rowH: 30, segH: 22, hexFont: 16, lineH: 24, codeFont: 13 },
-  mobile: { font: 14, charW: 9.2, rowH: 32, segH: 24, hexFont: 14, lineH: 28, codeFont: 13 }, // taller lines, easier to tap
+  desktop: { font: 16, charW: 10.5, rowH: 30, segH: 22, hexFont: 16, lineH: 24, codeFont: 14, codeRowPx: 32, codeRowChars: 6, dataEndsMax: 16 },
+  mobile: { font: 14, charW: 9.2, rowH: 32, segH: 24, hexFont: 14, lineH: 28, codeFont: 11, codeRowPx: 20, codeRowChars: 5, dataEndsMax: 7 }, // taller lines, easier to tap
 };
 const CODE_TOP = 34; // clears the view toggle
 const CODE_BOTTOM = 12;
-const CODE_ROW_PX = 32; // what a code row spends outside its text in pixels: the line number's padding and the row's own
-const CODE_ROW_CHARS = 6; // and in characters, besides the line number: the fold column and the indent of a value's rows
 const CODE_MIN_CHARS = 16;
 const DATA_ROW_CHARS = 16; // what a row with a shortened value spends besides the value's two ends: a push opcode's name and the … button
-const DATA_ENDS_MIN = 4;
-const DATA_ENDS_MAX = 16;
 const CARD_GAP = 4;
 const NOT_COPIED = '.line-number, .fold-column, .comment, .hint-slot, .step-line, .expand[aria-expanded="true"]';
 const HEX_TOP = 28;
@@ -110,8 +108,6 @@ const TOOLTIP_HEX_MAX = 600;
 const TOOLTIP_HEX_ENDS = 32;
 const TOOLTIP_MARGIN = 12;
 const TOOLTIP_EDGE = 8;
-const SWIPE_MIN = 40;
-const SWIPE_RATIO = 2;
 const VIEW_STORAGE_KEY = 'script-debugger-view';
 // icon next to a stack item whose value was recognised
 const LABEL_ICONS = new Map([
@@ -172,6 +168,7 @@ export class ScriptDebuggerComponent implements OnChanges, AfterViewInit, AfterV
   private lineByOp = new Map<number, number>();
   private lineByStep = new Map<number, number>();
   private charsPerRow = CODE_MIN_CHARS;
+  private lineChars = Infinity;
   private foldRuns = new Map<number, number>(); // first op of each run of FOLD_MIN or more not-executed ops → its length
   private foldStarts = new Map<number, number>(); // every other op of such a run → the run's first op
   private notExecutedLabel = $localize`:@@script-debugger.not-executed:not executed`;
@@ -181,7 +178,6 @@ export class ScriptDebuggerComponent implements OnChanges, AfterViewInit, AfterV
   private cellW = 0;
   private bytesPerRow = 16;
   private measuredPane: HTMLElement | null = null;
-  private touchStart: { x: number, y: number } | null = null;
   private allSteps: Step[] = [];
   readonly labelCharW = LABEL_CHAR_W;
 
@@ -253,9 +249,6 @@ export class ScriptDebuggerComponent implements OnChanges, AfterViewInit, AfterV
     zone.runOutsideAngular(() => {
       host.nativeElement.addEventListener('keydown', this.onKeydown);
       host.nativeElement.addEventListener('scroll', this.onScroll, { capture: true, passive: true }); // scroll doesn't bubble
-      host.nativeElement.addEventListener('touchstart', this.onTouchStart, { passive: true });
-      host.nativeElement.addEventListener('touchend', this.onTouchEnd, { passive: true });
-      host.nativeElement.addEventListener('touchcancel', this.onTouchCancel, { passive: true });
       if (typeof ResizeObserver !== 'undefined') {
         this.resizeObserver = new ResizeObserver(this.onResize);
         this.resizeObserver.observe(host.nativeElement);
@@ -276,9 +269,6 @@ export class ScriptDebuggerComponent implements OnChanges, AfterViewInit, AfterV
     this.destroyed = true;
     this.host.nativeElement.removeEventListener('keydown', this.onKeydown);
     this.host.nativeElement.removeEventListener('scroll', this.onScroll, { capture: true });
-    this.host.nativeElement.removeEventListener('touchstart', this.onTouchStart);
-    this.host.nativeElement.removeEventListener('touchend', this.onTouchEnd);
-    this.host.nativeElement.removeEventListener('touchcancel', this.onTouchCancel);
     this.resizeObserver?.disconnect();
     cancelAnimationFrame(this.windowFrame);
   }
@@ -292,35 +282,6 @@ export class ScriptDebuggerComponent implements OnChanges, AfterViewInit, AfterV
     // a focused stack item is redrawn by the step, which would drop focus and stop the arrow keys
     this.host.nativeElement.focus({ preventScroll: true });
     if (event.key === 'ArrowRight') {
-      this.next();
-    } else {
-      this.prev();
-    }
-    this.cd.detectChanges();
-  };
-
-  private onTouchStart = (event: TouchEvent): void => {
-    const pane = this.scriptPane?.nativeElement;
-    const pansPane = !!pane && pane.scrollWidth > pane.clientWidth && pane.contains(event.target as Node);
-    this.touchStart = event.touches.length === 1 && !pansPane ? { x: event.touches[0].clientX, y: event.touches[0].clientY } : null;
-  };
-
-  private onTouchCancel = (): void => {
-    this.touchStart = null;
-  };
-
-  private onTouchEnd = (event: TouchEvent): void => {
-    const start = this.touchStart;
-    this.touchStart = null;
-    if (!start || !this.program || this.destroyed) {
-      return;
-    }
-    const dx = event.changedTouches[0].clientX - start.x;
-    const dy = event.changedTouches[0].clientY - start.y;
-    if (Math.abs(dx) < SWIPE_MIN || Math.abs(dx) < SWIPE_RATIO * Math.abs(dy)) {
-      return;
-    }
-    if (dx < 0) {
       this.next();
     } else {
       this.prev();
@@ -604,18 +565,21 @@ export class ScriptDebuggerComponent implements OnChanges, AfterViewInit, AfterV
     return this.view === 'hex' ? this.measureHex() : this.measureCode();
   }
 
-  // In code view, how many hex characters of an expanded value fit in a row of the script pane. Returns true when that changed
+  // In code view, how many characters of an op's line and of an expanded value's row fit in the script pane. Returns true when that changed
   private measureCode(): boolean {
     const pane = this.scriptPane?.nativeElement;
     this.gutterChars = String(this.program?.ops.length ?? 0).length;
     if (!pane) {
       return false;
     }
-    const charW = this.textWidth('0', this.codeFont, true) || this.codeFont * MONO_CHAR_RATIO;
-    const chars = Math.floor((pane.clientWidth - CODE_ROW_PX) / charW) - this.gutterChars - CODE_ROW_CHARS;
+    const charW = this.codeCharWidth();
+    const { codeRowPx, codeRowChars } = this.isMobile ? SIZES.mobile : SIZES.desktop;
+    const chars = Math.floor((pane.clientWidth - codeRowPx) / charW) - this.gutterChars - codeRowChars;
     const charsPerRow = Math.max(CODE_MIN_CHARS, chars - chars % 2);
-    const changed = charsPerRow !== this.charsPerRow;
+    const lineChars = this.isMobile ? chars + INDENT_CHARS : Infinity;
+    const changed = charsPerRow !== this.charsPerRow || lineChars !== this.lineChars;
     this.charsPerRow = charsPerRow;
+    this.lineChars = lineChars;
     return changed;
   }
 
@@ -934,6 +898,7 @@ export class ScriptDebuggerComponent implements OnChanges, AfterViewInit, AfterV
   private layoutCode(steps: Step[]): void {
     const ops = this.program.ops;
     const lines = this.lines;
+    const { dataEndsMax } = this.isMobile ? SIZES.mobile : SIZES.desktop;
     let handovers = steps.filter(step => step.opIndex === null && !step.result).length;
     let i = 0;
     while (i < ops.length) {
@@ -949,7 +914,8 @@ export class ScriptDebuggerComponent implements OnChanges, AfterViewInit, AfterV
         notExecuted: this.notExecutedOps,
         expandedData: this.expandedData,
         charsPerRow: this.charsPerRow,
-        dataEnds: Math.max(DATA_ENDS_MIN, Math.min(Math.floor((this.charsPerRow - DATA_ROW_CHARS) / 2), DATA_ENDS_MAX)),
+        lineChars: this.lineChars,
+        dataEnds: Math.min(Math.floor((this.charsPerRow - DATA_ROW_CHARS) / 2), dataEndsMax),
         maxIndent: MAX_INDENT_LEVELS,
         emptyLabel: HEX_EMPTY_LABEL,
         foldLabel: count => $localize`:@@script-debugger.folded-line:${count}:count: ops not executed`,
@@ -1144,6 +1110,18 @@ export class ScriptDebuggerComponent implements OnChanges, AfterViewInit, AfterV
     tooltip.style.left = `${left}px`;
   }
 
+  private currentIndentOffset(): number {
+    if (!this.isMobile || this.view !== 'code') {
+      return 0;
+    }
+    const hiddenLevels = Math.max(0, this.lines[this.currentLine].indent - VISIBLE_INDENT);
+    return hiddenLevels * INDENT_CHARS * this.codeCharWidth();
+  }
+
+  private codeCharWidth(): number {
+    return this.textWidth('0', this.codeFont, true) || this.codeFont * MONO_CHAR_RATIO;
+  }
+
   private scrollToCurrent(): void {
     if (this.stackScroll) {
       this.stackScroll.nativeElement.scrollTop = 0; // keep the top of the stack in view
@@ -1157,7 +1135,7 @@ export class ScriptDebuggerComponent implements OnChanges, AfterViewInit, AfterV
       if (pane.scrollHeight > pane.clientHeight || pane.scrollWidth > pane.clientWidth) {
         pane.scrollTo({
           top: Math.max(0, centre - pane.clientHeight / 2),
-          left: 0,
+          left: this.currentIndentOffset(),
           behavior: scrollBehavior(this.animate && !this.rapid),
         });
       }

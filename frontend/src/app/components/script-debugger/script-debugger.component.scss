@@ -351,12 +351,14 @@
   }
 }
 
-// one guide per level, drawn at the left of each level's width
+// one guide per level, drawn at the left of each level's width. The background ends half a level early: a fractional
+// width rounded up to whole pixels would otherwise show the start of one more guide
 .indent {
   flex: none;
   align-self: stretch;
   width: calc(var(--level) * var(--indent));
-  background: repeating-linear-gradient(to right, color-mix(in srgb, var(--grey) 35%, transparent) 0 1px, transparent 1px var(--indent));
+  background: repeating-linear-gradient(to right, color-mix(in srgb, var(--grey) 35%, transparent) 0 1px, transparent 1px var(--indent)) no-repeat;
+  background-size: calc(100% - var(--indent) / 2) 100%;
 }
 
 .code-text {
@@ -702,5 +704,67 @@
   .stack-pane {
     flex: none;
     height: 220px; // about 6 items
+  }
+
+  .code {
+    --number-width: calc((var(--gutter-ch) + 1) * 1ch + 8px);
+  }
+
+  .code-window {
+    width: max-content;
+    min-width: 100%;
+  }
+
+  .line {
+    // pinned while the code scrolls sideways, so they need an opaque background
+    .line-number,
+    .fold-column {
+      position: sticky;
+      left: 0;
+      z-index: 1;
+      align-self: stretch;
+      background: var(--stat-box-bg);
+    }
+
+    .fold-column {
+      left: var(--number-width);
+    }
+
+    &.current .line-number,
+    &.current .fold-column {
+      background: color-mix(in srgb, var(--info) 10%, var(--stat-box-bg));
+    }
+
+    &.current.error .line-number,
+    &.current.error .fold-column {
+      background: color-mix(in srgb, var(--red) 12%, var(--stat-box-bg));
+    }
+
+    &.current .line-number {
+      box-shadow: inherit;
+    }
+  }
+
+  .line-number {
+    width: var(--number-width);
+    padding-right: 4px !important;
+  }
+
+  .fold-column {
+    width: 1ch;
+  }
+
+  .comment {
+    flex: none;
+  }
+
+  .fold-toggle {
+    position: relative;
+    width: calc(1ch + 8px);
+    margin: 0 -4px;
+  }
+
+  .code-text + .comment {
+    margin-left: 1ch;
   }
 }
