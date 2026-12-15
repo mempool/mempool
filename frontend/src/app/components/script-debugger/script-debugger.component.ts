@@ -84,10 +84,13 @@ const BOX_GAP = 18;
 // sizes: desktop, mobile; charW is a fallback estimate of the bold label font's character width when text can't be measured (SSR)
 // codeRowPx is what a code row spends outside its text in pixels: the line number's padding and the row's own
 // codeRowChars is the same in characters, besides the line number: the fold column, the indent of a value's rows and a right margin
+// paneH is the script pane's maximum height until it's expanded: on desktop a whole P2PKH or P2WPKH fits without scrolling
 const SIZES = {
-  desktop: { font: 16, charW: 10.5, rowH: 30, segH: 22, hexFont: 16, lineH: 24, codeFont: 14, codeRowPx: 32, codeRowChars: 6, dataEndsMax: 16 },
-  mobile: { font: 14, charW: 9.2, rowH: 32, segH: 24, hexFont: 14, lineH: 28, codeFont: 11, codeRowPx: 20, codeRowChars: 5, dataEndsMax: 7 }, // taller lines, easier to tap
+  desktop: { font: 16, charW: 10.5, rowH: 30, segH: 22, hexFont: 16, lineH: 24, codeFont: 14, codeRowPx: 32, codeRowChars: 6, dataEndsMax: 16, paneH: 430 },
+  mobile: { font: 14, charW: 9.2, rowH: 32, segH: 24, hexFont: 14, lineH: 28, codeFont: 11, codeRowPx: 20, codeRowChars: 5, dataEndsMax: 7, paneH: 250 }, // taller lines, easier to tap
 };
+const PANE_EXPANSION = 1.5;
+const PANE_EXPANDABLE_FROM = 1.5; // a script only slightly taller than the pane just scrolls
 const CODE_TOP = 34; // clears the view toggle
 const CODE_BOTTOM = 12;
 const CODE_MIN_CHARS = 16;
@@ -155,9 +158,10 @@ export class ScriptDebuggerComponent implements OnChanges, AfterViewInit, AfterV
   hexFont = SIZES.desktop.hexFont;
   lineH = SIZES.desktop.lineH;
   codeFont = SIZES.desktop.codeFont;
+  private paneH = SIZES.desktop.paneH;
   readonly hexGap = HEX_GAP;
   readonly codeTop = CODE_TOP;
-  readonly codeBottom = CODE_BOTTOM;
+  paneExpanded = false;
   view: 'code' | 'hex' = 'code';
   tooltipHidden = false;
   lines: CodeLine[] = [];
@@ -342,7 +346,7 @@ export class ScriptDebuggerComponent implements OnChanges, AfterViewInit, AfterV
 
   ngOnChanges(changes: SimpleChanges): void {
     const size = this.isMobile ? SIZES.mobile : SIZES.desktop;
-    ({ font: this.blockFont, charW: this.charW, rowH: this.rowH, segH: this.segH, hexFont: this.hexFont, lineH: this.lineH, codeFont: this.codeFont } = size);
+    ({ font: this.blockFont, charW: this.charW, rowH: this.rowH, segH: this.segH, hexFont: this.hexFont, lineH: this.lineH, codeFont: this.codeFont, paneH: this.paneH } = size);
     if (!changes.tx && !changes.vinIndex) {
       // only isMobile changed: lay out again at the new size, staying on the same step
       if (this.program) {
@@ -462,6 +466,29 @@ export class ScriptDebuggerComponent implements OnChanges, AfterViewInit, AfterV
       ? this.currentBlock?.segments.some(segment => segment.kind === 'elided')
       : line?.expandable && !line.expanded;
     return hex && shortened ? `${hex.slice(0, TOOLTIP_HEX_ENDS)}…${hex.slice(-TOOLTIP_HEX_ENDS)}` : undefined;
+  }
+
+  get codeHeight(): number {
+    return CODE_TOP + this.lines.length * this.lineH + CODE_BOTTOM;
+  }
+
+  get paneMaxHeight(): number {
+    return this.paneExpanded && this.paneExpandable ? this.paneH * PANE_EXPANSION : this.paneH;
+  }
+
+  get paneExpandable(): boolean {
+    return (this.view === 'hex' ? this.svgHeight : this.codeHeight) >= this.paneH * PANE_EXPANDABLE_FROM;
+  }
+
+  togglePane(): void {
+    this.paneExpanded = !this.paneExpanded;
+    setTimeout(() => {
+      if (this.paneExpanded) {
+        this.updateScrollState();
+      } else {
+        this.scrollToCurrent();
+      }
+    });
   }
 
   toggleView(): void {

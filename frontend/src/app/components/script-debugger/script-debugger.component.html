@@ -27,7 +27,7 @@
           }
         </button>
       </div>
-      <div class="script-pane fade-edges" #scriptPane>
+      <div class="script-pane fade-edges" #scriptPane [style.max-height.px]="paneMaxHeight">
         @if (view === 'hex') {
           <svg [attr.width]="svgWidth" [attr.height]="svgHeight" [style.--hex-font.px]="hexFont" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
             <g *ngFor="let box of visibleBoxes; trackBy: trackByIndex" class="section-box">
@@ -59,7 +59,7 @@
           </div>
         } @else {
           @let current = lines[currentLine];
-          <div class="code" (copy)="onCopy($event)" [style.height.px]="codeTop + lines.length * lineH + codeBottom" [style.--line-h.px]="lineH" [style.--gutter-ch]="gutterChars" [style.font-size.px]="codeFont">
+          <div class="code" (copy)="onCopy($event)" [style.height.px]="codeHeight" [style.--line-h.px]="lineH" [style.--gutter-ch]="gutterChars" [style.font-size.px]="codeFont">
             <div class="code-window" [style.transform]="'translateY(' + (codeTop + windowTop) + 'px)'">
               @for (line of visibleLines; track line) {
                 <div class="line line-{{ line.kind }}"
@@ -124,6 +124,15 @@
           </div>
         }
       </div>
+      @if (paneExpandable) {
+        <button type="button" class="pane-toggle" [attr.aria-expanded]="paneExpanded" (click)="togglePane()">
+          @if (paneExpanded) {
+            <ng-container i18n="script-debugger.collapse">Collapse</ng-container>
+          } @else {
+            <ng-container i18n="script-debugger.expand">Expand</ng-container>
+          }
+        </button>
+      }
     </div>
 
     <div class="debugger-tooltip mobile" aria-live="polite" *ngIf="isMobile && tooltip">

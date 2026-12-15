@@ -53,7 +53,6 @@
 .script-pane {
   position: relative;
   min-height: 200px; // room for the tooltip
-  max-height: 430px; // a whole P2PKH or P2WPKH (the tallest common scripts, 394 / 428px with the END chip) fits without scrolling
   overflow: auto;
   @include no-scrollbar;
 
@@ -206,6 +205,20 @@
   // the op removes them without adding anything (DROP, VERIFY, …)
   &.leaving .stack-item {
     background: color-mix(in srgb, var(--red) 18%, var(--active-bg));
+  }
+}
+
+.pane-toggle {
+  display: block;
+  width: 100%;
+  padding: 4px 0;
+  border: none;
+  background: none;
+  font-size: 11px;
+  color: var(--grey);
+
+  &:hover {
+    color: var(--fg);
   }
 }
 
@@ -698,7 +711,6 @@
 
   .script-pane {
     min-height: 0; // the tooltip sits below the pane on mobile
-    max-height: 250px;
   }
 
   .stack-pane {
