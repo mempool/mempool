@@ -1,0 +1,61 @@
+<section class="blocks-rail" aria-label="Blocks with address activity" i18n-aria-label="address.blocks.activity">
+  <div #strip class="activity-strip" [class.dragging]="dragging">
+    @for (item of items; track item.group.id) {
+      @let group = item.group;
+      @if (item.gap !== null) {
+        <span class="gap-marker" [class.pending-divider]="item.afterPending" [style.transform]="'translateX(' + item.gap + 'px)'" aria-hidden="true"></span>
+      }
+      <button type="button" class="activity-block" [attr.data-block-group]="group.id" [class.selected]="selectedGroup === group.id" [class.pending]="!group.status.confirmed"
+        [style.transform]="'translateX(' + item.x + 'px)'" [style.--face-size.px]="item.size"
+        [attr.aria-current]="selectedGroup === group.id ? 'true' : null" [tabindex]="selectedGroup === group.id ? 0 : -1" (click)="onBlockClick($event, group.id)">
+        <span class="block-height">
+          @if (group.status.confirmed && group.status.block_height != null) {
+            {{ group.status.block_height }}
+          } @else if (group.status.confirmed) {
+            <ng-container i18n="transaction.confirmed|Transaction confirmed state">Confirmed</ng-container>
+          } @else {
+            <ng-container i18n="dashboard.unconfirmed|Unconfirmed count">Unconfirmed</ng-container>
+          }
+        </span>
+        <span class="block-face" [style.background]="group.status.confirmed ? blockBackground : pendingBackground">
+          <span class="face-content">
+            <span class="activity" [style.opacity]="item.emphasis">
+              <span class="activity-direction" [class.mixed]="group.sent && group.received">
+                @if (group.sent && group.received) {
+                  <span i18n="address.blocks.sent-received">Sent &amp; received</span>
+                } @else if (group.sent) {
+                  <span i18n="address.blocks.sent">Sent</span>
+                } @else if (group.received) {
+                  <span i18n="address.blocks.received">Received</span>
+                }
+              </span>
+              <span class="net-amount" [class.long]="isLong(group.net)">
+                @if (group.net !== null) {
+                  @if (group.net < 0) {
+                    <span>-</span>
+                  }
+                  <app-amount [satoshis]="group.net | absolute" [addPlus]="group.net > 0" [noFiat]="true" [forceSats]="forceSats(group.net)" [digitsInfo]="btcDigits(group.net)"></app-amount>
+                } @else {
+                  <span>—</span>
+                }
+              </span>
+              <span class="transaction-count"><ng-container *ngTemplateOutlet="shortCount"></ng-container></span>
+            </span>
+            @if (group.count > 1) {
+              <span class="inactive-count" [style.opacity]="1 - item.emphasis" aria-hidden="true"><ng-container *ngTemplateOutlet="shortCount"></ng-container></span>
+            }
+          </span>
+        </span>
+      </button>
+      <ng-template #shortCount>
+        <ng-container i18n="address.blocks.tx-count">{{ group.count | amountShortener : (group.count < 1000 ? 0 : 1) }}{{ group.partial ? '+' : '' }} tx</ng-container>
+      </ng-template>
+    }
+    @if (loading && !fullyLoaded && groups.length) {
+      <div class="strip-loading" role="status" [style.transform]="'translateX(' + loadingX + 'px)'">
+        <div class="spinner-border spinner-border-sm text-light"></div>
+        <span class="visually-hidden" i18n="shared.loading">Loading...</span>
+      </div>
+    }
+  </div>
+</section>

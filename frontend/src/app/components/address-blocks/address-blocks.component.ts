@@ -1,10 +1,15 @@
 import { ChangeDetectionStrategy, ChangeDetectorRef, Component, ElementRef, EventEmitter, HostBinding, Input, NgZone, OnChanges, OnDestroy, OnInit, Output, SimpleChanges, ViewChild } from '@angular/core';
-import { AddressBlockGroup, minedBlockBackground, pendingBlockBackground } from '@components/address-blocks/address-blocks.utils';
+import { AddressBlockGroup, forceSats, minedBlockBackground, pendingBlockBackground } from '@components/address-blocks/address-blocks.utils';
 import { ThemeService } from '@app/services/theme.service';
 import { StateService } from '@app/services/state.service';
 import { fromEvent, Subscription } from 'rxjs';
 
 const MAX_AUTO_LOADS = 2;
+
+export interface BlockSelection {
+  id: string;
+  moveFocus: boolean;
+}
 
 @Component({
   selector: 'app-address-blocks',
@@ -18,13 +23,14 @@ export class AddressBlocksComponent implements OnInit, OnChanges, OnDestroy {
   @Input() selectedGroup: string | null = null;
   @Input() loading = false;
   @Input() fullyLoaded = false;
-  @Output() selectGroup = new EventEmitter<string>();
+  @Output() selectGroup = new EventEmitter<BlockSelection>();
   @Output() loadMore = new EventEmitter<boolean>();
 
   @HostBinding('style.--sticky-top') stickyTop = '0px';
   pendingBackground: string;
   blockBackground: string;
   dragging = false;
+  readonly forceSats = forceSats;
   @ViewChild('strip', { static: true }) strip: ElementRef<HTMLElement>;
   private subscriptions = new Subscription();
   private pointerId: number | null = null;
@@ -172,13 +178,7 @@ export class AddressBlocksComponent implements OnInit, OnChanges, OnDestroy {
     }
   }
 
-  // BTC amounts must fit on one line of the block: use fewer decimals as the value grows,
-  // and sats where BTC would round to zero or be too long even without decimals.
-  forceSats(net: number): boolean {
-    const btc = Math.abs(net) / 100_000_000;
-    return net !== 0 && (btc < 0.0005 || btc >= 99_999.5);
-  }
-
+  // BTC amounts must fit on one line of the block, so use fewer decimals as the value grows.
   btcDigits(net: number): string {
     const btc = Math.abs(net) / 100_000_000;
     if (btc < 99.9995) {
