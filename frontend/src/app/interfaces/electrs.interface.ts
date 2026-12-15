@@ -91,6 +91,8 @@ export interface Vin {
   inner_simplicityscript?: string;
   // parsed taproot info
   taprootInfo?: ParsedTaproot;
+  // transaction preview: not fully signed, or a PSBT input that isn't finalized, so its scripts can't run yet
+  _unfinished?: boolean;
 }
 
 interface Issuance {
