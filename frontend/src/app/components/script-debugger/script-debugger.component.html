@@ -103,7 +103,7 @@
                           <span class="data" (mouseenter)="showCard(line, $event)" (mouseleave)="hideCard()">{{ line.dataHead }}</span>
                         }
                         @if (line.expandable) {
-                          <span class="expand" role="button" tabindex="0" [attr.aria-expanded]="line.expanded" (click)="toggleData(line.opIndex)" (keydown.enter)="toggleData(line.opIndex)">{{ line.expanded ? '▾' : '…' }}</span>
+                          <span class="expand" role="button" tabindex="0" i18n-aria-label="script-debugger.show-full-value" aria-label="Show full value" [attr.aria-expanded]="line.expanded" (click)="toggleData(line.opIndex)" (keydown.enter)="toggleData(line.opIndex)" (keydown.space)="toggleData(line.opIndex); $event.preventDefault()">{{ line.expanded ? '▾' : '…' }}</span>
                         }
                         @if (line.dataTail) {
                           <span class="data">{{ line.dataTail }}</span>

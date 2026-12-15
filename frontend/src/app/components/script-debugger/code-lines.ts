@@ -47,9 +47,8 @@ const DATA_ROW_MIN = 16;
 export const INDENT_CHARS = 2;
 export const VISIBLE_INDENT = 2; // levels left in view before the current line's code when the pane scrolls sideways to it
 
-// The lines inside the braces of one section of ops, from ops[start]: one line per op, a single line for a folded run of not-executed
-// ops, and the rows of a value expanded past its shortened form. options.groupAt(i) gives the ops drawn as one line at i,
-// and options.dataEnds how many characters a shortened value keeps at each end, fewer when its line, with the label's icon, wouldn't fit in options.lineChars
+// The lines of the section that starts at ops[start]. options.groupAt(i): the ops drawn as one line at i.
+// options.dataEnds: how many characters a shortened value keeps at each end, fewer when its line is over options.lineChars
 export function layoutCodeSection(ops: ScriptOp[], start: number, options: CodeOptions): CodeSection {
   const section = ops[start].section;
   const lines: CodeLine[] = [];

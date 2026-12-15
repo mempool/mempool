@@ -16,7 +16,6 @@ import { seoDescriptionNetwork } from '@app/shared/common.utils';
 import { ApiService } from '@app/services/api.service';
 import { RelativeUrlPipe } from '@app/shared/pipes/relative-url/relative-url.pipe';
 import { CpfpInfo } from '@interfaces/node-api.interface';
-import { TransactionsListComponent } from '@components/transactions-list/transactions-list.component';
 
 @Component({
   selector: 'app-transaction-raw',
@@ -71,9 +70,6 @@ export class TransactionRawComponent implements OnInit, OnDestroy {
   hasCpfp: boolean = false;
   cpfpMode: boolean = false;
   mempoolBlocksSubscription: Subscription;
-
-  @ViewChild('txList') txList: TransactionsListComponent;
-  debugVin: number | null = null;
 
   constructor(
     public route: ActivatedRoute,
@@ -189,7 +185,6 @@ export class TransactionRawComponent implements OnInit, OnDestroy {
       addInnerScriptsToVin(vin);
       const result = fillUnsignedInput(vin);
       vin['_missingSigs'] = result.missingSigs;
-      vin._unfinished = vin._unfinished || result.missingSigs > 0;
       if (result.addToWitness) {
         missingWitnessBytes += result.bytes;
       } else {
@@ -354,7 +349,6 @@ export class TransactionRawComponent implements OnInit, OnDestroy {
     this.tooltipSize = null;
     this.tooltipVsize = null;
     this.tooltipWeight = null;
-    this.debugVin = null;
     this.stateService.markBlock$.next({});
     this.mempoolBlocksSubscription?.unsubscribe();
     this.broadcastSubscription?.unsubscribe();
@@ -419,15 +413,6 @@ export class TransactionRawComponent implements OnInit, OnDestroy {
   collapseGraph() {
     this.graphExpanded = false;
     this.graphHeight = Math.min(360, this.maxInOut * 80);
-  }
-
-  toggleScriptDebugger(vinIndex: number): void {
-    this.debugVin = this.debugVin === vinIndex ? null : vinIndex;
-  }
-
-  hideScriptDebugger(): void {
-    this.txList?.focusDebugLink(this.debugVin);
-    this.debugVin = null;
   }
 
   getCurrentFragments() {

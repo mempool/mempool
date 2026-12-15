@@ -49,7 +49,7 @@ interface Chip {
   y: number;
   width: number;
   label: string;
-  kind: 'handover' | 'valid' | 'invalid';
+  kind: 'handover' | Step['result'];
   step: number;
 }
 
@@ -81,10 +81,8 @@ const STACK_DRAWN = 25; // stack items drawn from the top (the pane shows ~10); 
 const RENDER_MARGIN = 2000; // px drawn above and below the visible part of the script pane: generous, so fast scrolling doesn't outrun it
 const MAX_INDENT_LEVELS = 20;
 const BOX_GAP = 18;
-// sizes: desktop, mobile; charW is a fallback estimate of the bold label font's character width when text can't be measured (SSR)
-// codeRowPx is what a code row spends outside its text in pixels: the line number's padding and the row's own
-// codeRowChars is the same in characters, besides the line number: the fold column, the indent of a value's rows and a right margin
-// paneH is the script pane's maximum height until it's expanded: on desktop a whole P2PKH or P2WPKH fits without scrolling
+// charW: the bold label font's width when text can't be measured (SSR). codeRowPx and codeRowChars: what a code row
+// spends outside its text. paneH: the script pane's height until it's expanded, enough for a whole P2PKH on desktop
 const SIZES = {
   desktop: { font: 16, charW: 10.5, rowH: 30, segH: 22, hexFont: 16, lineH: 24, codeFont: 14, codeRowPx: 32, codeRowChars: 6, dataEndsMax: 16, paneH: 396 },
   mobile: { font: 14, charW: 9.2, rowH: 32, segH: 24, hexFont: 14, lineH: 28, codeFont: 11, codeRowPx: 20, codeRowChars: 5, dataEndsMax: 7, paneH: 216 }, // taller lines, easier to tap
@@ -229,6 +227,7 @@ export class ScriptDebuggerComponent implements OnChanges, AfterViewInit, AfterV
   endLabels = {
     valid: $localize`:@@script-debugger.valid:Valid ✓`,
     invalid: $localize`:@@script-debugger.invalid:Invalid`,
+    unverified: $localize`:@@script-debugger.unverified:Not fully verified`,
   };
 
   sectionLabels: Record<ScriptSection, string> = {
@@ -442,7 +441,6 @@ export class ScriptDebuggerComponent implements OnChanges, AfterViewInit, AfterV
     return this.chips.find(chip => chip.step === this.index);
   }
 
-  // what the hex view's tooltip points at: the current block or chip
   get anchor(): { x: number, y: number, h: number } | undefined {
     const target = this.currentBlock ?? this.currentChip ?? this.blocks[0];
     return target && { x: PAD + BOX_PAD, y: target.y, h: target === this.currentChip ? CHIP_H : this.segH };
@@ -750,6 +748,10 @@ export class ScriptDebuggerComponent implements OnChanges, AfterViewInit, AfterV
   private stepTooltip(index: number): Tooltip {
     const step = this.steps[index];
     if (step.opIndex === null) {
+      if (step.result === 'unverified') {
+        return { title: this.endLabels.unverified,
+          text: $localize`:@@script-debugger.unverified-text:A signature could not be checked, so the input may not be valid` };
+      }
       if (step.result) {
         return step.result === 'valid'
           ? { title: this.endLabels.valid, valid: true,
@@ -866,7 +868,7 @@ export class ScriptDebuggerComponent implements OnChanges, AfterViewInit, AfterV
 
   }
 
-  // how many stack items are scrolled out of view below or not drawn at all, for "+N more" (the edge fades are pure CSS)
+  // how many stack items are scrolled out of view below or not drawn at all, for "+N more"
   updateScrollState(): void {
     const stack = this.stackScroll?.nativeElement;
     if (!stack || this.destroyed) {
@@ -884,7 +886,6 @@ export class ScriptDebuggerComponent implements OnChanges, AfterViewInit, AfterV
     }
   }
 
-  // "+N more" clicked: draw the rest of the stack too (until another input is opened)
   drawAllStack(): void {
     if (!this.notDrawn) {
       return;
@@ -908,7 +909,6 @@ export class ScriptDebuggerComponent implements OnChanges, AfterViewInit, AfterV
     return -1;
   }
 
-  // match the chips and the handover and result lines to their steps: handovers in order, then the final step
   private assignChipSteps(): void {
     const handovers = this.steps.map((step, i) => step.opIndex === null && !step.result ? i : -1).filter(i => i >= 0);
     let h = 0;
@@ -988,8 +988,8 @@ export class ScriptDebuggerComponent implements OnChanges, AfterViewInit, AfterV
     }
     const last = steps[steps.length - 1];
     if (last?.result) {
-      const valid = last.result === 'valid';
-      lines.push({ kind: 'result', text: valid ? this.endLabels.valid : this.endLabels.invalid, indent: 0, valid });
+      const valid = last.result === 'unverified' ? undefined : last.result === 'valid';
+      lines.push({ kind: 'result', text: this.endLabels[last.result], indent: 0, valid });
     }
   }
 
@@ -1013,7 +1013,7 @@ export class ScriptDebuggerComponent implements OnChanges, AfterViewInit, AfterV
       const laid = this.placeHexSection(i, y);
       i = laid.next;
       y = laid.bottom + BOX_PAD;
-      box.width = laid.right + BOX_PAD - box.x;
+      box.width = Math.max(laid.right + BOX_PAD - box.x, box.label.length * LABEL_CHAR_W + 40);
       box.height = y - box.y;
       maxRight = Math.max(maxRight, box.x + box.width);
       y += BOX_GAP;
@@ -1030,7 +1030,7 @@ export class ScriptDebuggerComponent implements OnChanges, AfterViewInit, AfterV
     }
     const last = steps[steps.length - 1];
     if (last?.result) {
-      this.addChip(y, last.result === 'valid' ? this.endLabels.valid : this.endLabels.invalid, last.result);
+      this.addChip(y, this.endLabels[last.result], last.result);
       y += CHIP_H + BOX_GAP;
     }
     for (const chip of this.chips) {
@@ -1040,7 +1040,6 @@ export class ScriptDebuggerComponent implements OnChanges, AfterViewInit, AfterV
     this.svgHeight = y - BOX_GAP + PAD;
   }
 
-  // the ops drawn as one at op i: a folded run of not-executed ops, else just that op
   private blockOps(i: number): number[] {
     const run = this.expandedFolds.has(i) ? undefined : this.foldRuns.get(i);
     return run ? Array.from({ length: run }, (_, k) => i + k) : [i];
@@ -1069,14 +1068,15 @@ export class ScriptDebuggerComponent implements OnChanges, AfterViewInit, AfterV
 
   private findPinnedSection(scrollTop: number): CodeLine | null {
     for (let i = Math.floor(scrollTop / this.lineH) - 1; i >= 0; i--) {
-      if (this.lines[i]?.section) {
-        return this.lines[i];
+      const line = this.lines[i];
+      if (line?.kind === 'section') {
+        return line.section && line.expanded ? line : null;
       }
     }
     return null;
   }
 
-  // pick the lines (and the pinned section), or the blocks and boxes, within RENDER_MARGIN of the script pane's visible part; true when that changed
+  // Picks what to draw within RENDER_MARGIN of the visible part, and the pinned section. True when that changed
   private updateWindow(): boolean {
     const pane = this.scriptPane?.nativeElement;
     const top = (pane?.scrollTop ?? 0) - RENDER_MARGIN;

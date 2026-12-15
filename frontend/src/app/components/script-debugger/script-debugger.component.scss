@@ -62,7 +62,7 @@
   }
 }
 
-// scrollbars are hidden; the content itself fades out at an edge while there's more past it,
+// the stack's scrollbar is hidden, so it fades out at an edge while there's more past it,
 // with a scroll-driven mask like the goggles filters (block-filters.component.scss)
 @property --fade-top {
   syntax: "<length>";
@@ -157,7 +157,7 @@
   border: 1px solid transparent;
   font-family: monospace;
   font-size: 12px;
-  color: var(--tooltip-grey);
+  color: var(--transparent-fg);
   white-space: nowrap;
   cursor: pointer;
 
@@ -168,11 +168,11 @@
   .item-icon {
     flex-shrink: 0;
     margin-right: 6px;
-    color: var(--grey);
+    color: color-mix(in srgb, var(--grey) 60%, var(--fg));
   }
 
   .empty {
-    color: var(--grey);
+    color: color-mix(in srgb, var(--grey) 60%, var(--fg));
     font-style: italic;
   }
 
@@ -188,7 +188,7 @@
 
   &.valid {
     border-color: var(--green);
-    color: var(--green);
+    color: color-mix(in srgb, var(--green) 70%, var(--fg));
   }
 }
 
@@ -501,6 +501,7 @@
 
   .btn {
     flex: none;
+    height: 24px;
   }
 
   &.over-code {
@@ -519,7 +520,6 @@
   color: var(--fg);
 }
 
-// handover and end steps
 .chip {
   cursor: pointer;
   opacity: 0.6;
@@ -545,7 +545,7 @@
   text {
     font-size: 12px;
     font-weight: 700;
-    fill: color-mix(in srgb, var(--chip-color) 70%, white);
+    fill: color-mix(in srgb, var(--chip-color) 70%, var(--fg));
     pointer-events: none;
   }
 }
@@ -660,7 +660,7 @@
   background: color-mix(in srgb, var(--active-bg) 95%, transparent);
   border-radius: 4px;
   box-shadow: 1px 1px 10px rgba(0, 0, 0, 0.5);
-  color: var(--tooltip-grey);
+  color: var(--transparent-fg);
   padding: 8px 12px;
   font-size: 13px;
   position: absolute;
@@ -697,7 +697,7 @@
     }
 
     &.valid {
-      color: var(--green);
+      color: color-mix(in srgb, var(--green) 70%, var(--fg));
     }
 
     &.invalid {
@@ -707,8 +707,8 @@
 
   .not-executed-badge {
     font-size: 0.75em;
-    background: rgba(255, 255, 255, 0.12);
-    color: white;
+    background: color-mix(in srgb, var(--fg) 12%, transparent);
+    color: var(--fg);
     border-radius: 3px;
     padding: 1px 6px;
   }

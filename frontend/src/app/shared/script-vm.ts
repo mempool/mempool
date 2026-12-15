@@ -34,10 +34,12 @@ export interface OpContext {
   executing: boolean;
   tapscript: boolean;
   verifier: SigVerifier;
+  txChecker: SigChecker | null;
 }
 
 export interface SigVerifier {
   checkSig(sig: string, pubkey: string, opSigs?: string[]): boolean;
+  countOps(count: number): void;
 }
 
 export interface OpcodeDef {
@@ -65,12 +67,29 @@ const errors = {
   notInTapscript: $localize`:@@script-debugger.error.not-in-tapscript:Not allowed in tapscript`,
   stackLimit: $localize`:@@script-debugger.error.stack-limit:More than 1000 items on the stacks`,
   endFalse: $localize`:@@script-debugger.error.end-false:The script did not end with a single true item`,
-  numOverflow: $localize`:@@script-debugger.error.num-overflow:Number is longer than 4 bytes`,
+  numOverflow: $localize`:@@script-debugger.error.num-overflow:Number is too long`,
   sigInvalid: $localize`:@@script-debugger.error.sig-invalid:Invalid signature`,
   pubkeyEmpty: $localize`:@@script-debugger.error.pubkey-empty:Empty public key`,
+  itemSize: $localize`:@@script-debugger.error.item-size:Item is longer than 520 bytes`,
+  scriptSize: $localize`:@@script-debugger.error.script-size:The script is longer than 10,000 bytes`,
+  opCount: $localize`:@@script-debugger.error.op-count:More than 201 opcodes`,
+  keyCount: $localize`:@@script-debugger.error.key-count:The number of public keys must be between 0 and 20`,
+  sigCount: $localize`:@@script-debugger.error.sig-count:The number of signatures must be between 0 and the number of public keys`,
+  dummyNotEmpty: $localize`:@@script-debugger.error.dummy-not-empty:The extra item CHECKMULTISIG removes must be empty`,
+  minimalIf: $localize`:@@script-debugger.error.minimal-if:In tapscript, the condition must be empty or 01`,
+  negativeLock: $localize`:@@script-debugger.error.negative-lock:The lock is a negative number`,
+  lockTime: $localize`:@@script-debugger.error.lock-time:The transaction's locktime doesn't meet this lock`,
+  sequence: $localize`:@@script-debugger.error.sequence:The input's sequence doesn't meet this lock`,
 };
 
 const MAX_STACK = 1000;
+const MAX_ITEM_BYTES = 520;
+const MAX_SCRIPT_BYTES = 10_000;
+const MAX_SCRIPT_OPS = 201;
+const MAX_MULTISIG_KEYS = 20;
+const CSV_DISABLED = 0x80000000;
+const OP_16 = 0x60;
+const MAX_LOCK_BYTES = 5;
 const MAX_NUM_BYTES = 4;
 const NO_CODE_SEPARATOR = -1;
 const TAPSCRIPT_NO_CODE_SEPARATOR = 0xffffffff;
@@ -78,8 +97,12 @@ const TAPSCRIPT_PUBKEY_HEX_LENGTH = 64;
 const NO_OP_INDEX = -1;
 
 export function decodeNum(hex: string): number {
+  return decodeNumUpTo(hex, MAX_NUM_BYTES);
+}
+
+function decodeNumUpTo(hex: string, maxBytes: number): number {
   const bytes = hexStringToUint8Array(hex);
-  if (bytes.length > MAX_NUM_BYTES) {
+  if (bytes.length > maxBytes) {
     throw new ScriptError(errors.numOverflow);
   }
   if (!bytes.length) {
@@ -239,15 +262,33 @@ function pushOf(data: string): string {
   return '4d' + lengthHex.padStart(4, '0').replace(/(..)(..)/, '$2$1') + data;
 }
 
-function multisig({ stack, tapscript, verifier }: OpContext): string {
+function popCondition({ stack, tapscript }: OpContext): boolean {
+  const item = pop(stack);
+  if (tapscript && item !== TRUE && item !== FALSE) {
+    throw new ScriptError(errors.minimalIf);
+  }
+  return castToBool(item);
+}
+
+function multisig({ stack, tapscript, verifier, txChecker }: OpContext): string {
   if (tapscript) {
     throw new ScriptError(errors.notInTapscript);
   }
   const n = decodeNum(pop(stack));
+  if (n < 0 || n > MAX_MULTISIG_KEYS) {
+    throw new ScriptError(errors.keyCount);
+  }
+  verifier.countOps(n);
   const keys = popN(stack, n);
   const m = decodeNum(pop(stack));
+  if (m < 0 || m > n) {
+    throw new ScriptError(errors.sigCount);
+  }
   const sigs = popN(stack, m);
-  pop(stack); // extra item consumed by a historical off-by-one bug
+  const dummy = pop(stack); // extra item consumed by a historical off-by-one bug
+  if (dummy !== FALSE && txChecker && !txChecker.mined) {
+    throw new ScriptError(errors.dummyNotEmpty);
+  }
   let keyIndex = keys.length - 1;
   for (let sigIndex = sigs.length - 1; sigIndex >= 0; sigIndex--) {
     while (keyIndex >= sigIndex && !verifier.checkSig(sigs[sigIndex], keys[keyIndex], sigs)) {
@@ -303,8 +344,34 @@ const checksig: OpRun = ({ stack, verifier }) => {
   stack.push(verifier.checkSig(sig, pubkey) ? TRUE : FALSE);
 };
 
+function readLock(stack: string[]): number {
+  const lock = decodeNumUpTo(peek(stack), MAX_LOCK_BYTES);
+  if (lock < 0) {
+    throw new ScriptError(errors.negativeLock);
+  }
+  return lock;
+}
+
+const checkLockTime: OpRun = ({ stack, txChecker }) => {
+  if (txChecker && !txChecker.mined && !txChecker.checkLockTime(readLock(stack))) {
+    throw new ScriptError(errors.lockTime);
+  }
+};
+
+const checkSequence: OpRun = ({ stack, txChecker }) => {
+  if (!txChecker || txChecker.mined) {
+    return;
+  }
+  const lock = readLock(stack);
+  if (!(lock & CSV_DISABLED) && !txChecker.checkSequence(lock)) {
+    throw new ScriptError(errors.sequence);
+  }
+};
+
 const describe = {
-  pushbytes: (n: number): string => $localize`:@@script-debugger.op.pushbytes:Pushes the next ${n}:count: bytes onto the stack`,
+  pushbytes: (n: number): string => n === 1
+    ? $localize`:@@script-debugger.op.pushbyte:Pushes the next byte onto the stack`
+    : $localize`:@@script-debugger.op.pushbytes:Pushes the next ${n}:count: bytes onto the stack`,
   pushdata: $localize`:@@script-debugger.op.pushdata:Pushes data onto the stack, with its length given in the next bytes`,
   pushnum: (n: number): string => $localize`:@@script-debugger.op.pushnum:Pushes the number ${n}:number: onto the stack`,
   nop: $localize`:@@script-debugger.op.nop:Does nothing`,
@@ -330,10 +397,10 @@ export const OPCODES: Record<number, OpcodeDef> = {
   0x62: { name: 'OP_VER', category: 'invalid', reads: 0, description: describe.invalid },
   [OP_IF]: { name: 'OP_IF', category: 'flow', reads: 1, flow: true,
     description: $localize`:@@script-debugger.op.if:Pops the top item. If it is false, the following opcodes are read but not executed until ELSE or ENDIF`,
-    run: ({ stack, exec, executing }) => { exec.push(executing ? castToBool(pop(stack)) : false); } },
+    run: ctx => { ctx.exec.push(ctx.executing ? popCondition(ctx) : false); } },
   [OP_NOTIF]: { name: 'OP_NOTIF', category: 'flow', reads: 1, flow: true,
     description: $localize`:@@script-debugger.op.notif:Pops the top item. If it is true, the following opcodes are read but not executed until ELSE or ENDIF`,
-    run: ({ stack, exec, executing }) => { exec.push(executing ? !castToBool(pop(stack)) : false); } },
+    run: ctx => { ctx.exec.push(ctx.executing ? !popCondition(ctx) : false); } },
   0x65: { name: 'OP_VERIF', category: 'disabled', reads: 0, description: describe.disabled },
   0x66: { name: 'OP_VERNOTIF', category: 'disabled', reads: 0, description: describe.disabled },
   [OP_ELSE]: { name: 'OP_ELSE', category: 'flow', reads: 0, flow: true,
@@ -511,9 +578,9 @@ export const OPCODES: Record<number, OpcodeDef> = {
     description: $localize`:@@script-debugger.op.checkmultisigverify:Checks m signatures against n public keys. The transaction is invalid if they do not all match`,
     run: ctx => verify(multisig(ctx)) },
 
-  0xb1: { name: 'OP_CLTV', category: 'locktime', reads: 1, removes: 0, run: ({ stack }) => { peek(stack); },
+  0xb1: { name: 'OP_CLTV', category: 'locktime', reads: 1, removes: 0, run: checkLockTime,
     description: $localize`:@@script-debugger.op.cltv:Checks the transaction's locktime has reached the top item (a block height or time)` },
-  0xb2: { name: 'OP_CSV', category: 'locktime', reads: 1, removes: 0, run: ({ stack }) => { peek(stack); },
+  0xb2: { name: 'OP_CSV', category: 'locktime', reads: 1, removes: 0, run: checkSequence,
     description: $localize`:@@script-debugger.op.csv:Checks the input has waited at least the top item (blocks or time) since its output was confirmed` },
   0xba: { name: 'OP_CHECKSIGADD', category: 'crypto', reads: 3,
     description: $localize`:@@script-debugger.op.checksigadd:Pops a public key, a number and a signature, and pushes the number plus 1 if the signature is valid`,
@@ -764,10 +831,14 @@ function previewChip(op: ScriptOp, previous: ScriptOp | undefined): PreviewChip 
   if (op.code !== null && (op.code === 0x00 || op.code > 0x4e)) {
     return { name: op.name.replace(/^OP_/, ''), category: OPCODES[op.code].category, unlocking, startsLocking };
   }
-  const size = op.data
-    ? $localize`:@@script-debugger.bytes:${op.data.length / 2}:count: bytes`
-    : $localize`:@@script-debugger.empty:empty`;
-  return { name: op.label || size, category: 'push', unlocking, startsLocking };
+  return { name: op.label || sizeLabel((op.data ?? '').length / 2), category: 'push', unlocking, startsLocking };
+}
+
+function sizeLabel(bytes: number): string {
+  if (!bytes) {
+    return $localize`:@@script-debugger.empty:empty`;
+  }
+  return bytes === 1 ? $localize`:@@script-debugger.byte:1 byte` : $localize`:@@script-debugger.bytes:${bytes}:count: bytes`;
 }
 
 // The first maxChips ops of vin's program as named chips, and how many ops it has in total. Null when vin has no program
@@ -780,8 +851,8 @@ export function scriptPreview(vin: Vin, maxChips: number): ScriptPreview | null 
   return { chips, total: program.ops.length };
 }
 
-// buildProgram's cases from the input's shape alone, without parsing any script, so the transaction page can mark every
-// debuggable input cheaply; the program is built only for the input opened in the debugger
+// buildProgram's cases from the input's shape alone, parsing at most a P2SH scriptSig, so the transaction page can mark
+// every debuggable input cheaply; the program is built only for the input opened in the debugger
 export function isDebuggable(vin: Vin): boolean {
   const prevout = vin.prevout;
   if (vin.is_coinbase || vin.is_pegin || !prevout) {
@@ -797,14 +868,12 @@ export function isDebuggable(vin: Vin): boolean {
     case 'p2pkh':
       return true;
     case 'p2sh': {
-      // nested segwit's scriptSig is a single push of a witness program; otherwise BIP16 makes it pushes only, the last
-      // being the redeem script, and a non-segwit redeem script can't have a witness
-      const scriptsig = vin.scriptsig || '';
-      const pushed = scriptsig.slice(2);
-      if (parseInt(scriptsig.slice(0, 2), 16) * 2 === pushed.length && isWitnessProgram(pushed)) {
-        return hasSegwitScript(pushed, witness);
+      const scriptsig = parseScript(vin.scriptsig || '', 'scriptsig');
+      const redeem = scriptsig[scriptsig.length - 1]?.data;
+      if (redeem === undefined) {
+        return false;
       }
-      return !!scriptsig && !witness.length;
+      return isWitnessProgram(redeem) ? hasSegwitScript(redeem, witness) : !witness.length;
     }
     case 'v0_p2wpkh':
     case 'v0_p2wsh':
@@ -831,7 +900,7 @@ export interface Step {
   altPushes: string[];
   notExecuted?: boolean;
   error?: string;
-  result?: 'valid' | 'invalid';
+  result?: 'valid' | 'invalid' | 'unverified'; // unverified: ended true, but with a signature that couldn't be checked
   opSuccess?: boolean;
   sigAssumed?: boolean;
 }
@@ -842,7 +911,7 @@ function readsOf(def: OpcodeDef, stack: string[]): number {
     return def.reads;
   }
   try {
-    return def.reads(stack);
+    return Math.max(1, def.reads(stack)); // a negative PICK / ROLL depth still reads the depth itself
   } catch {
     return stack.length;
   }
@@ -869,7 +938,12 @@ export class ScriptVM {
   private lastCodeSeparatorIndex = NO_CODE_SEPARATOR;
   private scriptCodeOpIndex = NO_OP_INDEX;
   private opScriptCode = '';
-  private readonly verifier: SigVerifier = { checkSig: (sig, pubkey, opSigs) => this.checkSig(sig, pubkey, opSigs) };
+  private opCount = 0;
+  private unverified = false;
+  private readonly verifier: SigVerifier = {
+    checkSig: (sig, pubkey, opSigs) => this.checkSig(sig, pubkey, opSigs),
+    countOps: count => this.countOps(count),
+  };
 
   run({ ops, tapscript, emptyRedeem }: ScriptProgram, txChecker: SigChecker | null = null): Step[] {
     this.steps = [];
@@ -880,6 +954,7 @@ export class ScriptVM {
     this.ops = ops;
     this.txChecker = txChecker;
     this.scriptCodeOpIndex = NO_OP_INDEX;
+    this.unverified = false;
     const exec = new ConditionStack();
     const opSuccessAt = tapscript ? ops.findIndex(op => op.code !== null && isOpSuccess(op.code)) : -1;
 
@@ -899,6 +974,10 @@ export class ScriptVM {
         this.alt = []; // one alt stack per script run
         this.sectionStartIndex = i;
         this.lastCodeSeparatorIndex = NO_CODE_SEPARATOR;
+        this.opCount = 0;
+        if (!tapscript && op.code !== null && this.sectionBytes(i) > MAX_SCRIPT_BYTES) {
+          return this.end(false, errors.scriptSize);
+        }
         if (op.section === 'tapscript' && opSuccessAt !== -1) {
           this.steps.push({ ...this.snapshot(opSuccessAt), result: 'valid', opSuccess: true });
           return this.steps;
@@ -915,9 +994,15 @@ export class ScriptVM {
         if (op.error) {
           throw new ScriptError(op.error);
         }
+        if (op.data?.length > 2 * MAX_ITEM_BYTES && opSuccessAt === -1) {
+          throw new ScriptError(errors.itemSize);
+        }
         if (op.code === null) {
           stack.push(op.data);
         } else {
+          if (!tapscript && op.code > OP_16) {
+            this.countOps(1);
+          }
           const def = OPCODES[op.code];
           const executing = exec.allTrue;
           if (def.category === 'disabled') {
@@ -936,7 +1021,7 @@ export class ScriptVM {
             if (def.flow && !outerOn) {
               step.notExecuted = true;
             }
-            def.run({ stack, alt, exec, op, executing, tapscript, verifier: this.verifier });
+            def.run({ stack, alt, exec, op, executing, tapscript, verifier: this.verifier, txChecker });
             if (executing && op.code === OP_CODESEPARATOR) {
               this.lastCodeSeparatorIndex = i;
             }
@@ -996,6 +1081,7 @@ export class ScriptVM {
     }
     if (valid === null) {
       this.steps[this.steps.length - 1].sigAssumed = true;
+      this.unverified ||= !unknownKeyType; // consensus accepts any signature for an unknown key type
       return true;
     }
     if (!valid && version === 'tapscript') {
@@ -1033,6 +1119,22 @@ export class ScriptVM {
     return code;
   }
 
+  private countOps(count: number): void {
+    this.opCount += count;
+    if (this.opCount > MAX_SCRIPT_OPS) {
+      throw new ScriptError(errors.opCount);
+    }
+  }
+
+  private sectionBytes(start: number): number {
+    const section = this.ops[start].section;
+    let hexChars = 0;
+    for (let i = start; this.ops[i]?.section === section; i++) {
+      hexChars += (this.ops[i].prefix ?? '').length + (this.ops[i].data ?? '').length;
+    }
+    return hexChars / 2;
+  }
+
   private tapscriptCodeSeparator(): number {
     return this.lastCodeSeparatorIndex === NO_CODE_SEPARATOR
       ? TAPSCRIPT_NO_CODE_SEPARATOR
@@ -1057,7 +1159,8 @@ export class ScriptVM {
   }
 
   private end(valid: boolean, error?: string): Step[] {
-    this.steps.push({ ...this.snapshot(null), result: valid ? 'valid' : 'invalid', error });
+    const validResult = this.unverified ? 'unverified' : 'valid';
+    this.steps.push({ ...this.snapshot(null), result: valid ? validResult : 'invalid', error });
     return this.steps;
   }
 

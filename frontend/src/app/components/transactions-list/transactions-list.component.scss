@@ -214,7 +214,7 @@
 	white-space: nowrap;
 	overflow: hidden;
 	text-overflow: ellipsis;
-	color: var(--fg);
+	color: white;
 	background-color: color-mix(in srgb, var(--op-color) 55%, black);
 
 	&.unlocking {

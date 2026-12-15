@@ -391,7 +391,7 @@ export class TransactionsListComponent implements OnInit, OnChanges, AfterViewIn
 
   private markDebuggableInputs(tx: Transaction): void {
     if (this.debuggable && !this.isLiquid) {
-      tx._debuggable = tx.vin.map(vin => !vin._unfinished && isDebuggable(vin));
+      tx._debuggable = tx.vin.map(vin => isDebuggable(vin));
     }
   }
 

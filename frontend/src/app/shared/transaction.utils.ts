@@ -1350,7 +1350,6 @@ function fromBuffer(buffer: Uint8Array, network: string, inputs?: PsbtKeyValueMa
       if (finalizedScriptSig && finalizedWitness) {
         continue;
       }
-      vin._unfinished = !finalizedScriptSig && !finalizedWitness;
 
       // Fill redeem script and/or witness script
       if (groups.redeemScript && !finalizedScriptSig) {

@@ -7,6 +7,7 @@ import {
   hexStringToUint8Array,
   intToBytes,
   parseTaproot,
+  SighashFlag,
   taggedHash,
   uint8ArrayToHexString,
 } from '@app/shared/transaction.utils';
@@ -25,13 +26,17 @@ export interface SigCheck {
 export type SigResult = boolean | null;
 
 export interface SigChecker {
+  readonly mined: boolean; // the chain accepted the spend, so a soft fork rule it breaks wasn't active yet
   check(request: SigCheck): SigResult;
+  checkLockTime(lock: number): boolean;
+  checkSequence(lock: number): boolean;
 }
 
-const SIGHASH_ALL = 1;
-const SIGHASH_NONE = 2;
-const SIGHASH_SINGLE = 3;
-const SIGHASH_ANYONECANPAY = 0x80;
+const LOCKTIME_THRESHOLD = 500_000_000;
+const SEQUENCE_FINAL = 0xffffffff;
+const SEQUENCE_DISABLED = 0x80000000;
+const SEQUENCE_TYPE = 0x00400000;
+const SEQUENCE_LOCK_MASK = SEQUENCE_TYPE | 0x0000ffff;
 const TAPROOT_HASH_TYPES = [0x00, 0x01, 0x02, 0x03, 0x81, 0x82, 0x83];
 const HYBRID_PUBKEY_PREFIXES = [0x06, 0x07];
 const MAX_SIG_CHECKS = 500;
@@ -135,6 +140,7 @@ function derToCompact(der: Uint8Array): Uint8Array | null {
 }
 
 export class TxSigChecker implements SigChecker {
+  readonly mined: boolean;
   private vin: Vin;
   private ownPrevoutKnown: boolean;
   private allPrevoutsKnown: boolean;
@@ -149,6 +155,7 @@ export class TxSigChecker implements SigChecker {
     private tx: Transaction,
     private index: number,
   ) {
+    this.mined = !!tx.status?.confirmed;
     this.vin = tx.vin[index];
     this.ownPrevoutKnown = isSerializableOutput(this.vin.prevout);
     this.allPrevoutsKnown = tx.vin.every(vin => isSerializableOutput(vin.prevout));
@@ -171,6 +178,21 @@ export class TxSigChecker implements SigChecker {
       return this.checkSchnorr(sig, pubkey, request.tapscriptCodeSeparator);
     }
     return this.checkEcdsa(sig, pubkey, hexStringToUint8Array(request.scriptCode), request.version === 'base');
+  }
+
+  checkLockTime(lock: number): boolean {
+    const { locktime } = this.tx;
+    return (lock < LOCKTIME_THRESHOLD) === (locktime < LOCKTIME_THRESHOLD)
+      && lock <= locktime && Number(this.vin.sequence) !== SEQUENCE_FINAL;
+  }
+
+  checkSequence(lock: number): boolean {
+    const ownSequence = Number(this.vin.sequence);
+    if ((this.tx.version >>> 0) < 2 || ownSequence & SEQUENCE_DISABLED) {
+      return false;
+    }
+    return (lock & SEQUENCE_TYPE) === (ownSequence & SEQUENCE_TYPE)
+      && (lock & SEQUENCE_LOCK_MASK) <= (ownSequence & SEQUENCE_LOCK_MASK);
   }
 
   private prevoutsKnown(version: SigVersion): boolean {
@@ -233,15 +255,15 @@ export class TxSigChecker implements SigChecker {
   private baseSighash(scriptCode: Uint8Array, hashType: number): Uint8Array {
     const { tx, index, vin } = this;
     const outputType = hashType & 0x1f;
-    if (outputType === SIGHASH_SINGLE && index >= tx.vout.length) {
+    if (outputType === SighashFlag.SINGLE && index >= tx.vout.length) {
       return BASE_SINGLE_WITHOUT_OUTPUT_HASH;
     }
     const parts: Bytes[] = [intToBytes(tx.version, 4)];
     const ownInput = concat([outpoint(vin), withLength(scriptCode), sequence(vin)]);
-    if (hashType & SIGHASH_ANYONECANPAY) {
+    if (hashType & SighashFlag.ANYONECANPAY) {
       parts.push([1], ownInput);
     } else {
-      const blankSequences = outputType === SIGHASH_SINGLE || outputType === SIGHASH_NONE;
+      const blankSequences = outputType === SighashFlag.SINGLE || outputType === SighashFlag.NONE;
       parts.push(
         compactSize(tx.vin.length),
         this.blankInputs(0, index, blankSequences),
@@ -249,9 +271,9 @@ export class TxSigChecker implements SigChecker {
         this.blankInputs(index + 1, tx.vin.length, blankSequences),
       );
     }
-    if (outputType === SIGHASH_NONE) {
+    if (outputType === SighashFlag.NONE) {
       parts.push([0]);
-    } else if (outputType === SIGHASH_SINGLE) {
+    } else if (outputType === SighashFlag.SINGLE) {
       parts.push(this.shared('baseSingleOutputs', () => concat([
         compactSize(index + 1),
         ...Array<number[]>(index).fill(BASE_BLANK_OUTPUT),
@@ -274,12 +296,12 @@ export class TxSigChecker implements SigChecker {
   private segwitSighash(scriptCode: Uint8Array, hashType: number): Uint8Array {
     const { tx, index, vin } = this;
     const base = hashType & 0x1f;
-    const anyoneCanPay = !!(hashType & SIGHASH_ANYONECANPAY);
-    const signsAllOutputs = base !== SIGHASH_SINGLE && base !== SIGHASH_NONE;
+    const anyoneCanPay = !!(hashType & SighashFlag.ANYONECANPAY);
+    const signsAllOutputs = base !== SighashFlag.SINGLE && base !== SighashFlag.NONE;
     let hashOutputs: Uint8Array = ZERO_HASH;
     if (signsAllOutputs) {
       hashOutputs = this.shared('hashOutputs', () => hash256(concat(tx.vout.map(output))));
-    } else if (base === SIGHASH_SINGLE && index < tx.vout.length) {
+    } else if (base === SighashFlag.SINGLE && index < tx.vout.length) {
       hashOutputs = this.shared('hashSingleOutput', () => hash256(output(tx.vout[index])));
     }
     const hashPrevouts = this.shared('hashPrevouts', () => hash256(concat(tx.vin.map(outpoint))));
@@ -307,8 +329,8 @@ export class TxSigChecker implements SigChecker {
     if (!this.tapLeaf) {
       return null;
     }
-    const outputType = hashType === 0x00 ? SIGHASH_ALL : hashType & 0x03;
-    const anyoneCanPay = !!(hashType & SIGHASH_ANYONECANPAY);
+    const outputType = hashType === SighashFlag.DEFAULT ? SighashFlag.ALL : hashType & 0x03;
+    const anyoneCanPay = !!(hashType & SighashFlag.ANYONECANPAY);
     const parts: Bytes[] = [[0x00, hashType], intToBytes(tx.version, 4), intToBytes(tx.locktime, 4)];
     if (!anyoneCanPay) {
       parts.push(
@@ -318,7 +340,7 @@ export class TxSigChecker implements SigChecker {
         this.shared('shaSequences', () => sha256(concat(tx.vin.map(sequence)))),
       );
     }
-    if (outputType === SIGHASH_ALL) {
+    if (outputType === SighashFlag.ALL) {
       parts.push(this.shared('shaOutputs', () => sha256(concat(tx.vout.map(output)))));
     }
     parts.push([2 + (this.annex ? 1 : 0)]);
@@ -331,7 +353,7 @@ export class TxSigChecker implements SigChecker {
     if (annex) {
       parts.push(this.shared('shaAnnex', () => sha256(withLength(annex))));
     }
-    if (outputType === SIGHASH_SINGLE) {
+    if (outputType === SighashFlag.SINGLE) {
       if (index >= tx.vout.length) {
         return null;
       }
