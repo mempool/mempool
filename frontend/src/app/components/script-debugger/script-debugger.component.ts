@@ -85,7 +85,7 @@ const BOX_GAP = 18;
 // spends outside its text. paneH: the script pane's height until it's expanded, enough for a whole P2PKH on desktop
 const SIZES = {
   desktop: { font: 16, charW: 10.5, rowH: 30, segH: 22, hexFont: 16, lineH: 24, codeFont: 14, codeRowPx: 32, codeRowChars: 6, dataEndsMax: 16, paneH: 396 },
-  mobile: { font: 14, charW: 9.2, rowH: 32, segH: 24, hexFont: 14, lineH: 28, codeFont: 11, codeRowPx: 20, codeRowChars: 5, dataEndsMax: 7, paneH: 216 }, // taller lines, easier to tap
+  mobile: { font: 14, charW: 9.2, rowH: 32, segH: 24, hexFont: 14, lineH: 20, codeFont: 11, codeRowPx: 20, codeRowChars: 5, dataEndsMax: 7, paneH: 216 },
 };
 const PANE_EXPANSION = 1.5;
 const PANE_EXPANDABLE_FROM = 1.5; // a script only slightly taller than the pane just scrolls
@@ -1072,7 +1072,8 @@ export class ScriptDebuggerComponent implements OnChanges, AfterViewInit, AfterV
   }
 
   private findPinnedSection(scrollTop: number): CodeLine | null {
-    for (let i = Math.floor(scrollTop / this.lineH) - 1; i >= 0; i--) {
+    const gapBelowText = (this.lineH - this.codeFont) / 2;
+    for (let i = Math.floor((scrollTop + gapBelowText) / this.lineH) - 1; i >= 0; i--) {
       const line = this.lines[i];
       if (line?.kind === 'section') {
         return line.section && line.expanded ? line : null;
