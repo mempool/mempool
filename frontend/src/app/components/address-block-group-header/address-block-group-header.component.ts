@@ -13,17 +13,11 @@ import { ThemeService } from '@app/services/theme.service';
 export class AddressBlockGroupHeaderComponent {
   @Input() group: AddressBlockGroup;
   @HostBinding('class.first-group') @Input() first = false;
-  @HostBinding('attr.tabindex') tabindex = -1;
 
   constructor(
     private stateService: StateService,
     private themeService: ThemeService,
   ) {}
-
-  @HostBinding('attr.data-block-group')
-  get groupId(): string {
-    return this.group?.id;
-  }
 
   get cubeBackground(): string {
     return this.group.status.confirmed

@@ -1,0 +1,14 @@
+<div class="panel" [class.dragging]="dragging" aria-hidden="true">
+  <canvas #canvas></canvas>
+</div>
+@if (hovered && (touching || !dragging)) {
+  <span class="block-label" [class.height]="hovered.group.status.block_height != null" [style.top.px]="hovered.y" aria-hidden="true">
+    @if (hovered.group.status.confirmed && hovered.group.status.block_height != null) {
+      {{ hovered.group.status.block_height }}
+    } @else if (hovered.group.status.confirmed) {
+      <ng-container i18n="transaction.confirmed|Transaction confirmed state">Confirmed</ng-container>
+    } @else {
+      <ng-container i18n="dashboard.unconfirmed|Unconfirmed count">Unconfirmed</ng-container>
+    }
+  </span>
+}
