@@ -77,7 +77,7 @@ export function layoutCodeSection(ops: ScriptOp[], start: number, options: CodeO
     const indent = 1 + Math.min(level, options.maxIndent);
     const notExecuted = options.notExecuted.has(i);
     const data = op.data ?? '';
-    const text = op.code === null ? (data ? '' : options.emptyLabel) : op.name.replace(/^OP_/, '');
+    const text = op.code === null ? (data ? '' : options.emptyLabel) : op.name;
     const label = op.label ?? options.innerLabel(op);
     const indentChars = Math.min(indent, VISIBLE_INDENT) * INDENT_CHARS;
     const usedChars = indentChars + (text ? text.length + 1 : 0) + EXPAND_CHARS + (label ? ICON_CHARS : 0);

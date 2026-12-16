@@ -91,7 +91,7 @@ const PANE_EXPANSION = 1.5;
 const PANE_EXPANDABLE_FROM = 1.5; // a script only slightly taller than the pane just scrolls
 const CODE_BOTTOM = 12;
 const CODE_MIN_CHARS = 16;
-const DATA_ROW_CHARS = 16; // what a row with a shortened value spends besides the value's two ends: a push opcode's name and the … button
+const DATA_ROW_CHARS = 19; // what a row with a shortened value spends besides the value's two ends: a push opcode's name and the … button
 const CARD_GAP = 4;
 const NOT_COPIED = '.line-number, .fold-column, .section-name, .comment, .hint-slot, .step-line, .expand[aria-expanded="true"]';
 const HEX_MIN_BYTES = 4;
