@@ -1,0 +1,120 @@
+$width: 56px;
+$line-width: 6px;
+$label-space: 76px;
+$touch-width: 24px;
+
+@mixin open {
+  width: $width + 12px;
+
+  .panel {
+    width: $width + 12px;
+    padding: 0 6px;
+    background: var(--box-bg);
+    box-shadow: 0 0 12px rgba(0, 0, 0, 0.6);
+  }
+}
+
+:host {
+  --content-half-width: 570px;
+  position: fixed;
+  top: calc(var(--header-bottom, 65px) + 8px);
+  bottom: 8px;
+  z-index: 98;
+  width: $width;
+  visibility: hidden;
+  opacity: 0;
+  transition: opacity 150ms, visibility 150ms;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+
+  &.visible {
+    visibility: visible;
+    opacity: 1;
+  }
+}
+
+// Next to the transactions, in the margin of the page.
+:host-context(.ltr-layout) { right: max(6px, calc(50% - var(--content-half-width) - #{$width} - 32px)); }
+:host-context(.rtl-layout) { left: max(6px, calc(50% - var(--content-half-width) - #{$width} - 32px)); }
+
+.panel {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  cursor: pointer;
+
+  &.dragging { cursor: grabbing; }
+}
+
+canvas {
+  display: block;
+  width: $width;
+  height: 100%;
+}
+
+.block-label {
+  position: absolute;
+  transform: translateY(-50%);
+  color: var(--fg);
+  font-size: 11px;
+  // Keeps the number readable where it has to go over the transactions.
+  text-shadow: 0 0 2px var(--box-bg), 0 0 4px var(--box-bg), 0 0 6px var(--box-bg), 0 0 8px var(--box-bg);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
+
+  &.height { color: var(--link-color); }
+}
+
+:host-context(.ltr-layout) .block-label { right: calc(100% + 6px); }
+:host-context(.rtl-layout) .block-label { left: calc(100% + 6px); }
+
+// With enough margin, the label goes on the free side.
+@media (min-width: 1420px) {
+  :host-context(.ltr-layout) { right: max(#{$label-space}, calc(50% - var(--content-half-width) - #{$width} - 32px)); }
+  :host-context(.rtl-layout) { left: max(#{$label-space}, calc(50% - var(--content-half-width) - #{$width} - 32px)); }
+
+  :host-context(.ltr-layout) .block-label {
+    right: auto;
+    left: calc(100% + 6px);
+  }
+
+  :host-context(.rtl-layout) .block-label {
+    right: calc(100% + 6px);
+    left: auto;
+  }
+}
+
+// Without room in the margin, only a line shows until the cursor reaches it.
+@media (max-width: 1269px) {
+  :host-context(.ltr-layout) { right: 0; }
+  :host-context(.rtl-layout) { left: 0; }
+
+  :host { width: $line-width + 6px; }
+
+  .panel {
+    width: $line-width;
+    transition: width 150ms;
+  }
+
+  :host-context(.ltr-layout) .panel { left: auto; }
+  :host-context(.rtl-layout) .panel { right: auto; }
+
+  // Wide enough for a finger.
+  @media (hover: none) {
+    :host { width: $touch-width; }
+  }
+
+  // A touch leaves the element hovered after the finger is gone.
+  @media (hover: hover) {
+    :host(:hover) { @include open; }
+  }
+
+  :host(.open) { @include open; }
+}
+
+// Not adapted to phones, in any orientation.
+@media (max-width: 743px), (hover: none) and (max-height: 500px) {
+  :host { display: none; }
+}
