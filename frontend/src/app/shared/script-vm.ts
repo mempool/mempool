@@ -377,6 +377,7 @@ const describe = {
   nop: $localize`:@@script-debugger.op.nop:Does nothing`,
   disabled: $localize`:@@script-debugger.op.disabled:Disabled opcode. A script that contains it is invalid, except in tapscript where it makes the script succeed`,
   invalid: $localize`:@@script-debugger.op.invalid:Invalid opcode. The script fails if it is executed, except in tapscript where it makes the script succeed`,
+  verif: $localize`:@@script-debugger.op.verif:Disabled opcode. A script that contains it is invalid`,
 };
 
 export const OP_IF = 0x63;
@@ -401,8 +402,8 @@ export const OPCODES: Record<number, OpcodeDef> = {
   [OP_NOTIF]: { name: 'OP_NOTIF', category: 'flow', reads: 1, flow: true,
     description: $localize`:@@script-debugger.op.notif:Pops the top item. If it is true, the following opcodes are read but not executed until ELSE or ENDIF`,
     run: ctx => { ctx.exec.push(ctx.executing ? !popCondition(ctx) : false); } },
-  0x65: { name: 'OP_VERIF', category: 'disabled', reads: 0, description: describe.disabled },
-  0x66: { name: 'OP_VERNOTIF', category: 'disabled', reads: 0, description: describe.disabled },
+  0x65: { name: 'OP_VERIF', category: 'disabled', reads: 0, description: describe.verif },
+  0x66: { name: 'OP_VERNOTIF', category: 'disabled', reads: 0, description: describe.verif },
   [OP_ELSE]: { name: 'OP_ELSE', category: 'flow', reads: 0, flow: true,
     description: $localize`:@@script-debugger.op.else:Switches between executing and not executing the opcodes until ENDIF`,
     run: ({ exec }) => exec.toggleTop() },
@@ -593,7 +594,8 @@ export const OPCODES: Record<number, OpcodeDef> = {
     } },
   0xfd: { name: 'OP_PUBKEYHASH', category: 'invalid', reads: 0, description: describe.invalid },
   0xfe: { name: 'OP_PUBKEY', category: 'invalid', reads: 0, description: describe.invalid },
-  0xff: { name: 'OP_INVALIDOPCODE', category: 'invalid', reads: 0, description: describe.invalid },
+  0xff: { name: 'OP_INVALIDOPCODE', category: 'invalid', reads: 0,
+    description: $localize`:@@script-debugger.op.invalidopcode:Invalid opcode. The script fails if it is executed` },
 };
 
 for (let n = 1; n <= 75; n++) {
@@ -981,6 +983,9 @@ export class ScriptVM {
         if (op.section === 'tapscript' && opSuccessAt !== -1) {
           this.steps.push({ ...this.snapshot(opSuccessAt), result: 'valid', opSuccess: true });
           return this.steps;
+        }
+        if (op.section === 'tapscript' && this.stack.length > MAX_STACK) {
+          return this.end(false, errors.stackLimit);
         }
       }
 

@@ -259,6 +259,10 @@ export class ScriptDebuggerComponent implements OnChanges, AfterViewInit, AfterV
   }
 
   ngAfterViewInit(): void {
+    this.reveal();
+  }
+
+  private reveal(): void {
     const host = this.host.nativeElement;
     const box = host.getBoundingClientRect();
     if (box.bottom <= 0 || box.top >= window.innerHeight) {
@@ -355,7 +359,7 @@ export class ScriptDebuggerComponent implements OnChanges, AfterViewInit, AfterV
       return;
     }
     if (changes.vinIndex && !changes.vinIndex.firstChange) {
-      this.host.nativeElement.focus({ preventScroll: true });
+      setTimeout(() => this.reveal());
     }
     const vin = this.tx?.vin?.[this.vinIndex];
     const program = vin ? buildProgram(vin) : null;
@@ -496,6 +500,7 @@ export class ScriptDebuggerComponent implements OnChanges, AfterViewInit, AfterV
     this.view = this.view === 'hex' ? 'code' : 'hex';
     this.storageService.setValue(VIEW_STORAGE_KEY, this.view);
     this.animate = false;
+    this.mainGhosts = [];
     this.card = null;
     this.measure();
     this.rebuild();

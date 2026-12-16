@@ -109,7 +109,7 @@ function isSerializableInput(vin: Vin): boolean {
 }
 
 // Reads the DER integer that starts at offset in der as 32 big-endian bytes.
-// Returns null if it isn't strictly encoded (BIP66) or doesn't fit in 32 bytes
+// Returns null if it isn't strictly encoded (BIP66), and zero, which makes any signature invalid, if it doesn't fit
 function derInteger(der: Uint8Array, offset: number): Uint8Array | null {
   const length = der[offset + 1];
   const value = der.subarray(offset + 2, offset + 2 + length);
@@ -118,11 +118,10 @@ function derInteger(der: Uint8Array, offset: number): Uint8Array | null {
     return null;
   }
   const trimmed = value[0] === 0x00 ? value.subarray(1) : value;
-  if (trimmed.length > 32) {
-    return null;
-  }
   const result = new Uint8Array(32);
-  result.set(trimmed, 32 - trimmed.length);
+  if (trimmed.length <= 32) {
+    result.set(trimmed, 32 - trimmed.length);
+  }
   return result;
 }
 
