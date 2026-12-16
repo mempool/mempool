@@ -87,7 +87,7 @@
                         <span class="expand" role="button" tabindex="0" i18n-aria-label="script-debugger.show-full-value" aria-label="Show full value" [attr.aria-expanded]="line.expanded" (click)="toggleData(line.opIndex)" (keydown.enter)="toggleData(line.opIndex)" (keydown.space)="toggleData(line.opIndex); $event.preventDefault()">{{ line.expanded ? '▾' : '…' }}</span>
                       }
                       @if (line.dataTail) {
-                        <span class="data">{{ line.dataTail }}</span>
+                        <span class="data card-trigger" (mouseenter)="showCard(line, $event)" (mouseleave)="hideCard($event)">{{ line.dataTail }}</span>
                       }
                     </span>
                   }
@@ -105,7 +105,7 @@
                     }
                   }
                   @default {
-                    <button type="button" class="step-line card-trigger"[class.valid]="line.valid" [class.invalid]="line.valid === false" (click)="goTo(line.step)" (mouseenter)="showCard(line, $event)" (mouseleave)="hideCard($event)">{{ line.text }}</button>
+                    <button type="button" class="step-line card-trigger" [class.valid]="line.valid" [class.invalid]="line.valid === false" (click)="goTo(line.step)" (mouseenter)="showCard(line, $event)" (mouseleave)="hideCard($event)">{{ line.text }}</button>
                   }
                 }
                 @if (line === current && hint && (line.kind === 'op' || line.step !== undefined)) {
@@ -132,7 +132,7 @@
     </div>
 
     <div class="debugger-tooltip mobile" aria-live="polite" *ngIf="isMobile && tooltip">
-      <ng-container *ngTemplateOutlet="tooltipContent; context: { $implicit: tooltip, hex: tooltipHex }"></ng-container>
+      <ng-container *ngTemplateOutlet="tooltipContent; context: { $implicit: tooltip }"></ng-container>
     </div>
 
     <div class="stack-pane">
@@ -187,13 +187,12 @@
   </button>
 </ng-template>
 
-<ng-template #tooltipContent let-t let-hex="hex">
+<ng-template #tooltipContent let-t>
   <div class="tooltip-title" [class.valid]="t.valid" [class.invalid]="t.error">
     <span>{{ t.label || t.title }}</span>
     <span class="not-executed-badge" *ngIf="t.notExecuted" i18n="script-debugger.not-executed">not executed</span>
   </div>
   <div class="tooltip-text" *ngIf="t.text">{{ t.text }}</div>
-  <div class="tooltip-hex" *ngIf="hex">{{ hex }}</div>
   <div class="tooltip-error" *ngIf="t.error">{{ t.error }}</div>
   <div class="tooltip-note" *ngIf="t.note">{{ t.note }}</div>
 </ng-template>

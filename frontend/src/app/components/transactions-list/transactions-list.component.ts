@@ -247,7 +247,7 @@ export class TransactionsListComponent implements OnInit, OnChanges, AfterViewIn
     if (changes.inputIndex || changes.outputIndex || changes.rowLimit) {
       this.inputRowLimit = Math.max(this.rowLimit, (this.inputIndex || 0) + 3);
       this.outputRowLimit = Math.max(this.rowLimit, (this.outputIndex || 0) + 3);
-      if ((this.inputIndex || this.outputIndex) && !changes.transactions && this.debugIndex === null) {
+      if ((this.inputIndex || this.outputIndex) && !changes.transactions && !this.transactions?.[0]?._debuggable?.[this.debugIndex]) {
         setTimeout(() => {
           const assetBoxElements = document.getElementsByClassName('assetBox');
           if (assetBoxElements && assetBoxElements[0]) {

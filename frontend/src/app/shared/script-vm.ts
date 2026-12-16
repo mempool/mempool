@@ -14,7 +14,6 @@ export interface ScriptOp {
   data?: string;
   prefix?: string;
   section: ScriptSection;
-  inner?: ScriptSection; // nested box inside a template: where the hash comes from
   label?: string;
   error?: string;
 }
@@ -375,8 +374,8 @@ const describe = {
   pushdata: $localize`:@@script-debugger.op.pushdata:Pushes data onto the stack, with its length given in the next bytes`,
   pushnum: (n: number): string => $localize`:@@script-debugger.op.pushnum:Pushes the number ${n}:number: onto the stack`,
   nop: $localize`:@@script-debugger.op.nop:Does nothing`,
-  disabled: $localize`:@@script-debugger.op.disabled:Disabled opcode. A script that contains it is invalid, except in tapscript where it makes the script succeed`,
-  invalid: $localize`:@@script-debugger.op.invalid:Invalid opcode. The script fails if it is executed, except in tapscript where it makes the script succeed`,
+  disabled: $localize`:@@script-debugger.op.disabled:Disabled. Any script containing it fails, or succeeds in tapscript`,
+  invalid: $localize`:@@script-debugger.op.invalid:Invalid. The script fails if it is executed, or succeeds in tapscript`,
   verif: $localize`:@@script-debugger.op.verif:Disabled opcode. A script that contains it is invalid`,
 };
 
@@ -397,10 +396,10 @@ export const OPCODES: Record<number, OpcodeDef> = {
   0x61: { name: 'OP_NOP', category: 'flow', reads: 0, run: nothing, description: describe.nop },
   0x62: { name: 'OP_VER', category: 'invalid', reads: 0, description: describe.invalid },
   [OP_IF]: { name: 'OP_IF', category: 'flow', reads: 1, flow: true,
-    description: $localize`:@@script-debugger.op.if:Pops the top item. If it is false, the following opcodes are read but not executed until ELSE or ENDIF`,
+    description: $localize`:@@script-debugger.op.if:Pops the top item. If it is false, skips to ELSE or ENDIF`,
     run: ctx => { ctx.exec.push(ctx.executing ? popCondition(ctx) : false); } },
   [OP_NOTIF]: { name: 'OP_NOTIF', category: 'flow', reads: 1, flow: true,
-    description: $localize`:@@script-debugger.op.notif:Pops the top item. If it is true, the following opcodes are read but not executed until ELSE or ENDIF`,
+    description: $localize`:@@script-debugger.op.notif:Pops the top item. If it is true, skips to ELSE or ENDIF`,
     run: ctx => { ctx.exec.push(ctx.executing ? !popCondition(ctx) : false); } },
   0x65: { name: 'OP_VERIF', category: 'disabled', reads: 0, description: describe.verif },
   0x66: { name: 'OP_VERNOTIF', category: 'disabled', reads: 0, description: describe.verif },
@@ -411,7 +410,7 @@ export const OPCODES: Record<number, OpcodeDef> = {
     description: $localize`:@@script-debugger.op.endif:Ends an IF / ELSE block`,
     run: ({ exec }) => exec.pop() },
   0x69: { name: 'OP_VERIFY', category: 'compare', reads: 1,
-    description: $localize`:@@script-debugger.op.verify:Pops the top item. The transaction is invalid if it is false`,
+    description: $localize`:@@script-debugger.op.verify:Pops the top item, and fails if it is false`,
     run: ({ stack }) => verify(pop(stack)) },
   0x6a: { name: 'OP_RETURN', category: 'flow', reads: 0,
     description: $localize`:@@script-debugger.op.return:Makes the script fail immediately`,
@@ -498,7 +497,7 @@ export const OPCODES: Record<number, OpcodeDef> = {
   0x87: { name: 'OP_EQUAL', category: 'compare', reads: 2, run: equal,
     description: $localize`:@@script-debugger.op.equal:Pops the top two items and pushes true if they are equal, false otherwise` },
   0x88: { name: 'OP_EQUALVERIFY', category: 'compare', reads: 2, run: andVerify(equal),
-    description: $localize`:@@script-debugger.op.equalverify:Pops the top two items and checks they are equal. The transaction is invalid if they are not` },
+    description: $localize`:@@script-debugger.op.equalverify:Pops the top two items, and fails if they are not equal` },
   0x89: { name: 'OP_RESERVED1', category: 'invalid', reads: 0, description: describe.invalid },
   0x8a: { name: 'OP_RESERVED2', category: 'invalid', reads: 0, description: describe.invalid },
 
@@ -532,7 +531,7 @@ export const OPCODES: Record<number, OpcodeDef> = {
   0x9c: { name: 'OP_NUMEQUAL', category: 'compare', reads: 2, run: binary((a, b) => a === b ? 1 : 0),
     description: $localize`:@@script-debugger.op.numequal:Pushes 1 if the top two numbers are equal, 0 otherwise` },
   0x9d: { name: 'OP_NUMEQUALVERIFY', category: 'compare', reads: 2, run: andVerify(binary((a, b) => a === b ? 1 : 0)),
-    description: $localize`:@@script-debugger.op.numequalverify:Checks the top two numbers are equal. The transaction is invalid if they are not` },
+    description: $localize`:@@script-debugger.op.numequalverify:Pops the top two numbers, and fails if they are not equal` },
   0x9e: { name: 'OP_NUMNOTEQUAL', category: 'compare', reads: 2, run: binary((a, b) => a !== b ? 1 : 0),
     description: $localize`:@@script-debugger.op.numnotequal:Pushes 1 if the top two numbers are not equal, 0 otherwise` },
   0x9f: { name: 'OP_LESSTHAN', category: 'compare', reads: 2, run: binary((a, b) => a < b ? 1 : 0),
@@ -569,22 +568,22 @@ export const OPCODES: Record<number, OpcodeDef> = {
   [OP_CODESEPARATOR]: { name: 'OP_CODESEPARATOR', category: 'crypto', reads: 0, run: nothing,
     description: $localize`:@@script-debugger.op.codeseparator:Marks where the signed part of the script starts` },
   0xac: { name: 'OP_CHECKSIG', category: 'crypto', reads: 2, run: checksig,
-    description: $localize`:@@script-debugger.op.checksig:Pops a public key and a signature, and pushes true if the signature is valid for this transaction` },
+    description: $localize`:@@script-debugger.op.checksig:Pops a public key and a signature, and pushes true if the signature is valid` },
   0xad: { name: 'OP_CHECKSIGVERIFY', category: 'crypto', reads: 2, run: andVerify(checksig),
-    description: $localize`:@@script-debugger.op.checksigverify:Checks the signature against the public key. The transaction is invalid if it does not match` },
+    description: $localize`:@@script-debugger.op.checksigverify:Pops a public key and a signature, and fails if the signature is not valid` },
   0xae: { name: 'OP_CHECKMULTISIG', category: 'crypto', reads: multisigReads,
     description: $localize`:@@script-debugger.op.checkmultisig:Checks m signatures against n public keys, and pushes true if they all match`,
     run: ctx => { ctx.stack.push(multisig(ctx)); } },
   0xaf: { name: 'OP_CHECKMULTISIGVERIFY', category: 'crypto', reads: multisigReads,
-    description: $localize`:@@script-debugger.op.checkmultisigverify:Checks m signatures against n public keys. The transaction is invalid if they do not all match`,
+    description: $localize`:@@script-debugger.op.checkmultisigverify:Checks m signatures against n public keys, and fails if they do not all match`,
     run: ctx => verify(multisig(ctx)) },
 
   0xb1: { name: 'OP_CLTV', category: 'locktime', reads: 1, removes: 0, run: checkLockTime,
     description: $localize`:@@script-debugger.op.cltv:Checks the transaction's locktime has reached the top item (a block height or time)` },
   0xb2: { name: 'OP_CSV', category: 'locktime', reads: 1, removes: 0, run: checkSequence,
-    description: $localize`:@@script-debugger.op.csv:Checks the input has waited at least the top item (blocks or time) since its output was confirmed` },
+    description: $localize`:@@script-debugger.op.csv:Checks the coins are at least as old as the top item (blocks or time)` },
   0xba: { name: 'OP_CHECKSIGADD', category: 'crypto', reads: 3,
-    description: $localize`:@@script-debugger.op.checksigadd:Pops a public key, a number and a signature, and pushes the number plus 1 if the signature is valid`,
+    description: $localize`:@@script-debugger.op.checksigadd:Adds 1 to a number if the signature is valid for the public key`,
     run: ({ stack, tapscript, verifier }) => {
       if (!tapscript) {
         throw new ScriptError(errors.tapscriptOnly);
@@ -691,12 +690,12 @@ function isPointCached(data: string, checked: Map<string, boolean>): boolean {
   return result;
 }
 
-function labelPushes(program: ScriptProgram): ScriptProgram {
-  if (!withinBudget(program)) {
+function labelPushes(program: ScriptProgram | null, maxOps = Infinity): ScriptProgram | null {
+  if (!program || !withinBudget(program)) {
     return program;
   }
   const checked = new Map<string, boolean>();
-  program.ops.forEach((op, i) => {
+  program.ops.slice(0, maxOps).forEach((op, i) => {
     const data = op.data;
     if (op.label || !data) {
       return;
@@ -722,10 +721,9 @@ function hasSegwitScript(program: string, witness: string[]): boolean {
 }
 
 // witness program (0014<hash> / 0020<hash>) from a native scriptPubKey or a nested P2SH redeem script
-function segwitOps(program: string, witness: string[], inner: ScriptSection): ScriptOp[] | null {
+function segwitOps(program: string, witness: string[]): ScriptOp[] | null {
   if (P2WPKH.test(program) && witness.length === 2) {
     const template = parseScript('76a914' + program.slice(4) + '88ac', 'template');
-    template[2].inner = inner;
     template[2].label = pushLabels.publicKeyHash;
     return [...witness.map(item => witnessOp(item)), ...template];
   }
@@ -754,6 +752,10 @@ export function withinBudget(program: ScriptProgram): boolean {
 }
 
 export function buildProgram(vin: Vin): ScriptProgram | null {
+  return labelPushes(parseProgram(vin));
+}
+
+function parseProgram(vin: Vin): ScriptProgram | null {
   const prevout = vin.prevout;
   if (vin.is_coinbase || vin.is_pegin || !prevout) {
     return null;
@@ -771,13 +773,13 @@ export function buildProgram(vin: Vin): ScriptProgram | null {
       if (isWitnessProgram(prevout.scriptpubkey)) {
         return null; // a future segwit version: spent without running any script
       }
-      return labelPushes({ ops: [...scriptsig, ...spk], tapscript: false });
+      return { ops: [...scriptsig, ...spk], tapscript: false };
     case 'p2pk':
     case 'multisig':
-      return labelPushes({ ops: [...scriptsig, ...spk], tapscript: false });
+      return { ops: [...scriptsig, ...spk], tapscript: false };
     case 'p2pkh':
       spk[2].label = pushLabels.publicKeyHash;
-      return labelPushes({ ops: [...scriptsig, ...spk], tapscript: false });
+      return { ops: [...scriptsig, ...spk], tapscript: false };
     case 'p2sh': {
       const redeem = scriptsig[scriptsig.length - 1];
       if (redeem?.data === undefined) {
@@ -788,24 +790,24 @@ export function buildProgram(vin: Vin): ScriptProgram | null {
       // decided by the redeem script's shape, not the witness: a witness program is nested segwit even with an empty
       // witness (segwitOps rejects future versions, which run no script, and v0 without its witness items)
       const rest = isWitnessProgram(redeem.data)
-        ? segwitOps(redeem.data, witness, 'redeemscript')
+        ? segwitOps(redeem.data, witness)
         : witness.length ? null : parseScript(redeem.data, 'redeemscript');
-      return rest && labelPushes({ ops: [...scriptsig, ...spk, ...rest], tapscript: false, emptyRedeem: !rest.length || undefined });
+      return rest && { ops: [...scriptsig, ...spk, ...rest], tapscript: false, emptyRedeem: !rest.length || undefined };
     }
     case 'v0_p2wpkh':
     case 'v0_p2wsh': {
-      const ops = segwitOps(prevout.scriptpubkey, witness, 'scriptpubkey');
-      return ops && labelPushes({ ops, tapscript: false });
+      const ops = segwitOps(prevout.scriptpubkey, witness);
+      return ops && { ops, tapscript: false };
     }
     case 'v1_p2tr': {
       const taproot = vin.taprootInfo ?? parseTaproot(witness);
       if (taproot?.scriptPath?.leafVersion !== 0xc0) {
         return null;
       }
-      return labelPushes({
+      return {
         ops: [...taproot.stack.map(item => witnessOp(item)), ...parseScript(taproot.scriptPath.script, 'tapscript')],
         tapscript: true,
-      });
+      };
     }
   }
   return null;
@@ -845,7 +847,7 @@ function sizeLabel(bytes: number): string {
 
 // The first maxChips ops of vin's program as named chips, and how many ops it has in total. Null when vin has no program
 export function scriptPreview(vin: Vin, maxChips: number): ScriptPreview | null {
-  const program = buildProgram(vin);
+  const program = labelPushes(parseProgram(vin), maxChips);
   if (!program) {
     return null;
   }

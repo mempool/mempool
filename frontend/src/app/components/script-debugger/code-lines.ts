@@ -27,7 +27,7 @@ export interface CodeSection {
 }
 
 export interface CodeOptions {
-  groupAt: (i: number) => number[];
+  foldLength: (i: number) => number;
   isFoldStart: (i: number) => boolean;
   notExecuted: Set<number>;
   expandedData: Set<number>;
@@ -37,7 +37,6 @@ export interface CodeOptions {
   maxIndent: number;
   emptyLabel: string;
   foldLabel: (count: number) => string;
-  innerLabel: (op: ScriptOp) => string | undefined;
 }
 
 const DATA_SLACK = 8;
@@ -48,7 +47,7 @@ const DATA_ROW_MIN = 16;
 export const INDENT_CHARS = 2;
 export const VISIBLE_INDENT = 2; // levels left in view before the current line's code when the pane scrolls sideways to it
 
-// The lines of the section that starts at ops[start]. options.groupAt(i): the ops drawn as one line at i.
+// The lines of the section that starts at ops[start]. options.foldLength(i): how many ops are folded into one line at i, or 0.
 // options.dataEnds: how many characters a shortened value keeps at each end, fewer when its line is over options.lineChars
 export function layoutCodeSection(ops: ScriptOp[], start: number, options: CodeOptions): CodeSection {
   const section = ops[start].section;
@@ -57,11 +56,11 @@ export function layoutCodeSection(ops: ScriptOp[], start: number, options: CodeO
   let i = start;
   while (i < ops.length && ops[i].section === section) {
     const op = ops[i];
-    const group = options.groupAt(i);
-    if (group.length > 1) {
+    const folded = options.foldLength(i);
+    if (folded) {
       const indent = 1 + Math.min(depth, options.maxIndent);
-      lines.push({ kind: 'fold', text: options.foldLabel(group.length), indent, opIndex: i, notExecuted: true });
-      i += group.length;
+      lines.push({ kind: 'fold', text: options.foldLabel(folded), indent, opIndex: i, notExecuted: true });
+      i += folded;
       continue;
     }
     // IF / NOTIF / ELSE / ENDIF sit at the outer level, the ops between them one level in
@@ -81,9 +80,8 @@ export function layoutCodeSection(ops: ScriptOp[], start: number, options: CodeO
     const text = op.code === null ? (data ? '' : options.emptyLabel) : op.name;
     const prefix = op.error ? op.prefix?.slice(0, 2) : op.prefix; // a truncated push has the whole rest of the script as its prefix
     const bytes = prefix?.replace(/^(..)(?=.)/, '$1 '); // OP_PUSHDATA: the opcode, then the length
-    const label = op.label ?? options.innerLabel(op);
     const indentChars = Math.min(indent, VISIBLE_INDENT) * INDENT_CHARS;
-    const usedChars = indentChars + (bytes ? bytes.length + 1 : 0) + (text ? text.length + 1 : 0) + EXPAND_CHARS + (label ? ICON_CHARS : 0);
+    const usedChars = indentChars + (bytes ? bytes.length + 1 : 0) + (text ? text.length + 1 : 0) + EXPAND_CHARS + (op.label ? ICON_CHARS : 0);
     const dataChars = options.lineChars - usedChars;
     const dataEnds = Math.max(DATA_ENDS_MIN, Math.min(Math.floor(dataChars / 2), options.dataEnds));
     const expandable = data.length > Math.max(2 * dataEnds, Math.min(2 * dataEnds + DATA_SLACK, dataChars + EXPAND_CHARS));
@@ -101,7 +99,7 @@ export function layoutCodeSection(ops: ScriptOp[], start: number, options: CodeO
       dataTail: shortened ? data.slice(-dataEnds) : '',
       expandable,
       expanded,
-      label,
+      label: op.label,
       notExecuted,
       foldStart: options.isFoldStart(i),
     });

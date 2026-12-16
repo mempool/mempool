@@ -317,8 +317,11 @@
   width: calc(var(--gutter-ch) * 1ch + 20px);
   padding-right: 8px !important;
   text-align: right;
-  color: var(--grey);
   user-select: none;
+}
+
+.line .line-number {
+  color: var(--grey);
 
   &:is(button):hover {
     color: var(--info);
@@ -369,7 +372,7 @@
   flex: none;
 }
 
-// the same invisible padding around hovered code, small enough not to cover the lines next to it
+// invisible padding around hovered code, so its tooltip doesn't close right at the edge of the text. Small enough not to cover the lines next to it
 .card-trigger:hover {
   position: relative;
   z-index: 0;
@@ -583,7 +586,7 @@
   position: absolute;
   width: max-content;
   max-width: min(300px, max(160px, var(--room, 300px)));
-  user-select: text; // so hex values and descriptions can be copied
+  user-select: text; // so descriptions can be copied
 
   &.mobile {
     position: static;
@@ -615,7 +618,7 @@
     gap: 6px;
     padding-bottom: 6px;
     margin-bottom: 6px;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+    border-bottom: 1px solid color-mix(in srgb, var(--fg) 10%, transparent);
 
     &:last-child {
       padding-bottom: 0;
@@ -638,12 +641,6 @@
     color: var(--fg);
     border-radius: 3px;
     padding: 1px 6px;
-  }
-
-  .tooltip-hex {
-    font-family: monospace;
-    font-size: 12px;
-    word-break: break-all;
   }
 
   .tooltip-error {

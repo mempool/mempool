@@ -38,7 +38,6 @@ interface Tooltip {
   title: string;
   label?: string;
   text?: string;
-  hex?: string;
   notExecuted?: boolean;
   error?: string;
   valid?: boolean;
@@ -53,22 +52,22 @@ function scrollBehavior(animate = true): ScrollBehavior {
 const STACK_DRAWN = 25; // stack items drawn from the top (the pane shows ~10); "+N more" draws the rest on demand
 const RENDER_MARGIN = 2000; // px drawn above and below the visible part of the script pane: generous, so fast scrolling doesn't outrun it
 const MAX_INDENT_LEVELS = 20;
-// codeRowPx and codeRowChars: what a code row spends outside its text.
+// codeRowPx: the pixels a code row spends outside its text.
 // paneH: the script pane's height until it's expanded, enough for a whole P2PKH on desktop
 const SIZES = {
-  desktop: { lineH: 24, codeFont: 14, codeRowPx: 32, codeRowChars: 6, dataEndsMax: 16, paneH: 396 },
-  mobile: { lineH: 20, codeFont: 11, codeRowPx: 20, codeRowChars: 5, dataEndsMax: 7, paneH: 216 },
+  desktop: { lineH: 24, codeFont: 14, codeRowPx: 32, dataEndsMax: 16, paneH: 396 },
+  mobile: { lineH: 20, codeFont: 11, codeRowPx: 20, dataEndsMax: 7, paneH: 216 },
 };
 const PANE_EXPANSION = 1.5;
 const PANE_EXPANDABLE_FROM = 1.5; // a script only slightly taller than the pane just scrolls
 const CODE_BOTTOM = 12;
+const CODE_ROW_CHARS = 5;
 const CODE_MIN_CHARS = 16;
 const DATA_ROW_CHARS = 19; // what a row with a shortened value spends besides the value's two ends: a push opcode's name and the … button
 const CARD_GAP = 4;
 const NOT_COPIED = '.line-number, .fold-column, .section-name, .comment, .hint-slot, .step-line, .expand[aria-expanded="true"]';
 const MONO_CHAR_RATIO = 0.6; // a character's width when text can't be measured (SSR)
 const FOLD_MIN = 6; // fold runs of this many not-executed ops (inscription envelopes)
-const TOOLTIP_HEX_ENDS = 32;
 const TOOLTIP_MARGIN = 12;
 // icon next to a stack item whose value was recognised
 const LABEL_ICONS = new Map([
@@ -242,11 +241,15 @@ export class ScriptDebuggerComponent implements OnChanges, AfterViewInit, AfterV
       return;
     }
     this.paneWidth = pane.clientWidth;
-    if (this.measure()) {
+    const resized = this.measure();
+    if (resized) {
       this.rebuild();
     }
     this.updateWindow();
     this.cd.detectChanges();
+    if (resized) {
+      this.scrollToCurrent();
+    }
   };
 
   private onScroll = (event: Event): void => {
@@ -359,17 +362,6 @@ export class ScriptDebuggerComponent implements OnChanges, AfterViewInit, AfterV
     return tooltip.error || tooltip.note || (tooltip.notExecuted ? this.notExecutedLabel : tooltip.text || tooltip.title);
   }
 
-  // The data of the current op as its tooltip shows it. The bytes are already on screen, so only data shortened
-  // there is shown, as its first and last TOOLTIP_HEX_ENDS characters
-  get tooltipHex(): string | undefined {
-    const hex = this.tooltip?.hex;
-    const line = this.lines[this.currentLine];
-    if (!hex || !line?.expandable || line.expanded) {
-      return undefined;
-    }
-    return hex.length > 2 * TOOLTIP_HEX_ENDS ? `${hex.slice(0, TOOLTIP_HEX_ENDS)}…${hex.slice(-TOOLTIP_HEX_ENDS)}` : hex;
-  }
-
   get codeHeight(): number {
     return this.lines.length * this.lineH + CODE_BOTTOM;
   }
@@ -379,7 +371,7 @@ export class ScriptDebuggerComponent implements OnChanges, AfterViewInit, AfterV
   }
 
   get paneExpandable(): boolean {
-    return this.codeHeight >=this.paneH * PANE_EXPANDABLE_FROM;
+    return this.codeHeight >= this.paneH * PANE_EXPANDABLE_FROM;
   }
 
   togglePane(): void {
@@ -503,8 +495,8 @@ export class ScriptDebuggerComponent implements OnChanges, AfterViewInit, AfterV
       return false;
     }
     const charW = this.codeCharWidth();
-    const { codeRowPx, codeRowChars } = this.isMobile ? SIZES.mobile : SIZES.desktop;
-    const chars = Math.floor((pane.clientWidth - codeRowPx) / charW) - this.gutterChars - codeRowChars;
+    const { codeRowPx } = this.isMobile ? SIZES.mobile : SIZES.desktop;
+    const chars = Math.floor((pane.clientWidth - codeRowPx) / charW) - this.gutterChars - CODE_ROW_CHARS;
     const charsPerRow = Math.max(CODE_MIN_CHARS, chars - chars % 2);
     const lineChars = chars + INDENT_CHARS;
     const changed = charsPerRow !== this.charsPerRow || lineChars !== this.lineChars;
@@ -604,20 +596,20 @@ export class ScriptDebuggerComponent implements OnChanges, AfterViewInit, AfterV
       if (step.result) {
         return step.result === 'valid'
           ? { title: this.endLabels.valid, valid: true,
-            text: $localize`:@@script-debugger.valid-text:The script ended with a true item on the stack, so the input can be spent` }
+            text: $localize`:@@script-debugger.valid-text:The script ended with a true item, so the input can be spent` }
           : { title: this.endLabels.invalid, error: step.error };
       }
       const toRedeem = this.program.emptyRedeem || this.program.ops[this.nextOpIndex(index)]?.section === 'redeemscript';
       return toRedeem
         ? { title: this.handoverLabels.p2sh,
-          text: $localize`:@@script-debugger.handover-text:The redeem script matches the hash. The stack goes back to how ScriptSig left it, without the redeem script, and the redeem script runs on it` }
+          text: $localize`:@@script-debugger.handover-text:The redeem script matches the hash, so it now runs on the stack ScriptSig left` }
         : { title: this.handoverLabels.witness,
           text: $localize`:@@script-debugger.witness-handover-text:The witness program matches. The stack is cleared and the witness items take over` };
     }
     const folded = this.expandedFolds.has(step.opIndex) ? undefined : this.foldRuns.get(step.opIndex);
     if (folded) {
       return { title: $localize`:@@script-debugger.folded:${folded}:count: opcodes`, notExecuted: true,
-        text: $localize`:@@script-debugger.folded-text:Inside a false IF branch, so the interpreter reads each opcode but doesn't execute it` };
+        text: $localize`:@@script-debugger.folded-text:Inside a false IF branch, so these opcodes are not executed` };
     }
     const tooltip = this.opTooltip(this.program.ops[step.opIndex]);
     if (step.sigAssumed) {
@@ -636,11 +628,11 @@ export class ScriptDebuggerComponent implements OnChanges, AfterViewInit, AfterV
     let tooltip: Tooltip;
     if (op.code === null && !op.data) {
       tooltip = { title: $localize`:@@script-debugger.empty-item:Empty item`,
-        text: $localize`:@@script-debugger.empty-item-text:Pushes an empty item (zero, false) onto the stack. Often the dummy item CHECKMULTISIG consumes, a false condition for IF / NOTIF, or an empty signature that makes CHECKSIG return false` };
+        text: $localize`:@@script-debugger.empty-item-text:Pushes an empty item (zero, false) onto the stack` };
     } else if (op.code === null) {
-      tooltip = { title: $localize`:@@script-debugger.witness-item:Witness item`, label: op.label, hex: op.data };
+      tooltip = { title: $localize`:@@script-debugger.witness-item:Witness item`, label: op.label };
     } else {
-      tooltip = { title: OPCODES[op.code].name, label: op.label, text: OPCODES[op.code].description, hex: op.data || undefined };
+      tooltip = { title: OPCODES[op.code].name, label: op.label, text: OPCODES[op.code].description };
     }
     return tooltip;
   }
@@ -788,7 +780,7 @@ export class ScriptDebuggerComponent implements OnChanges, AfterViewInit, AfterV
       const header = lines.length;
       lines.push({ kind: 'section', text: this.sectionLabels[section], indent: 0, section, expanded: !collapsed, brace: collapsed ? '{ … }' : '{' });
       const laid = layoutCodeSection(ops, i, {
-        groupAt: at => this.lineOps(at),
+        foldLength: at => this.expandedFolds.has(at) ? 0 : this.foldRuns.get(at) ?? 0,
         isFoldStart: at => this.foldRuns.has(at) && this.expandedFolds.has(at),
         notExecuted: this.notExecutedOps,
         expandedData: this.expandedData,
@@ -798,7 +790,6 @@ export class ScriptDebuggerComponent implements OnChanges, AfterViewInit, AfterV
         maxIndent: MAX_INDENT_LEVELS,
         emptyLabel: this.emptyLabel,
         foldLabel: count => $localize`:@@script-debugger.folded-line:${count}:count: ops not executed`,
-        innerLabel: op => op.inner && this.sectionLabels[op.inner],
       });
       for (const line of laid.lines) {
         if (line.kind !== 'data') {
@@ -824,11 +815,6 @@ export class ScriptDebuggerComponent implements OnChanges, AfterViewInit, AfterV
       lines.push({ kind: 'result', text: this.endLabels[last.result], indent: 0, valid });
     }
     this.updateWindow();
-  }
-
-  private lineOps(i: number): number[] {
-    const run = this.expandedFolds.has(i) ? undefined : this.foldRuns.get(i);
-    return run ? Array.from({ length: run }, (_, k) => i + k) : [i];
   }
 
   private findPinnedSection(scrollTop: number): CodeLine | null {
