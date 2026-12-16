@@ -8,6 +8,7 @@ export interface CodeLine {
   brace?: '{' | '}' | '{ … }' | '{ }';
   opIndex?: number;
   category?: OpCategory;
+  bytes?: string;
   empty?: boolean;
   dataHead?: string;
   dataTail?: string;
@@ -78,9 +79,11 @@ export function layoutCodeSection(ops: ScriptOp[], start: number, options: CodeO
     const notExecuted = options.notExecuted.has(i);
     const data = op.data ?? '';
     const text = op.code === null ? (data ? '' : options.emptyLabel) : op.name;
+    const prefix = op.error ? op.prefix?.slice(0, 2) : op.prefix; // a truncated push has the whole rest of the script as its prefix
+    const bytes = prefix?.replace(/^(..)(?=.)/, '$1 '); // OP_PUSHDATA: the opcode, then the length
     const label = op.label ?? options.innerLabel(op);
     const indentChars = Math.min(indent, VISIBLE_INDENT) * INDENT_CHARS;
-    const usedChars = indentChars + (text ? text.length + 1 : 0) + EXPAND_CHARS + (label ? ICON_CHARS : 0);
+    const usedChars = indentChars + (bytes ? bytes.length + 1 : 0) + (text ? text.length + 1 : 0) + EXPAND_CHARS + (label ? ICON_CHARS : 0);
     const dataChars = options.lineChars - usedChars;
     const dataEnds = Math.max(DATA_ENDS_MIN, Math.min(Math.floor(dataChars / 2), options.dataEnds));
     const expandable = data.length > Math.max(2 * dataEnds, Math.min(2 * dataEnds + DATA_SLACK, dataChars + EXPAND_CHARS));
@@ -92,6 +95,7 @@ export function layoutCodeSection(ops: ScriptOp[], start: number, options: CodeO
       indent,
       opIndex: i,
       category: op.code === null ? 'push' : OPCODES[op.code].category,
+      bytes,
       empty: op.code === null && !data,
       dataHead: expanded ? '' : shortened ? data.slice(0, dataEnds) : data,
       dataTail: shortened ? data.slice(-dataEnds) : '',

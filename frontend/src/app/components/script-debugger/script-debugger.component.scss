@@ -23,8 +23,30 @@
     padding-bottom: 5px;
   }
 
+  .title {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+  }
+
   .title-buttons .btn {
     margin: 0 0 8px 8px;
+  }
+}
+
+.input-nav {
+  font-size: 18px;
+  white-space: nowrap;
+
+  button {
+    padding: 0 2px;
+    border: none;
+    background: none;
+    color: var(--info);
+
+    &:disabled {
+      opacity: 0.35;
+    }
   }
 }
 
@@ -55,11 +77,6 @@
   min-height: 200px; // room for the tooltip
   overflow: auto;
   @include no-scrollbar;
-
-  svg {
-    display: block;
-    user-select: none; // blocks, chips and box labels are click targets, not text
-  }
 }
 
 // the stack's scrollbar is hidden, so it fades out at an edge while there's more past it,
@@ -246,43 +263,6 @@
   }
 }
 
-.block {
-  opacity: 0.5;
-  cursor: pointer;
-  transition: opacity 0.1s, filter 0.2s;
-
-  &:hover {
-    opacity: 0.8;
-  }
-
-  &.not-executed {
-    opacity: 0.25;
-
-    &:hover {
-      opacity: 0.45;
-    }
-  }
-
-  &.current {
-    opacity: 1;
-    filter: drop-shadow(0 0 6px color-mix(in srgb, var(--op-color) 85%, white));
-  }
-
-  // an op that won't run stays dim even when it's the current step: no glow (the ▶ marker and the tooltip badge still point at it)
-  &.current.not-executed {
-    opacity: 0.25;
-    filter: none;
-  }
-
-  &.current.error {
-    filter: drop-shadow(0 0 6px var(--red));
-  }
-
-  text {
-    pointer-events: none;
-  }
-}
-
 .code {
   --indent: 2ch;
   position: relative;
@@ -389,6 +369,23 @@
   flex: none;
 }
 
+// the same invisible padding around hovered code, small enough not to cover the lines next to it
+.card-trigger:hover {
+  position: relative;
+  z-index: 0;
+
+  &::before {
+    content: '';
+    position: absolute;
+    inset: -6px -4px;
+    z-index: -1;
+  }
+}
+
+.op-bytes {
+  color: color-mix(in srgb, var(--grey) 60%, var(--fg));
+}
+
 .op-name {
   font-weight: 700;
   color: color-mix(in srgb, var(--op-color) 65%, var(--fg));
@@ -468,29 +465,6 @@
   user-select: none;
 }
 
-.hex-block {
-  .segment-hit {
-    fill: transparent;
-  }
-
-  text {
-    font-family: monospace;
-    font-size: var(--hex-font, 16px);
-    font-weight: normal;
-    fill: var(--fg);
-
-    &.segment-prefix {
-      font-weight: 700;
-      fill: color-mix(in srgb, var(--op-color) 70%, var(--fg));
-    }
-
-    &.segment-elided,
-    &.segment-empty {
-      font-style: italic;
-    }
-  }
-}
-
 .pane-controls {
   display: flex;
   align-items: center;
@@ -518,43 +492,6 @@
   font-family: monospace;
   line-height: var(--line-h);
   color: var(--fg);
-}
-
-.chip {
-  cursor: pointer;
-  opacity: 0.6;
-  transition: opacity 0.1s, filter 0.2s;
-  --chip-color: var(--grey);
-
-  &.chip-valid { --chip-color: var(--green); }
-  &.chip-invalid { --chip-color: var(--red); }
-
-  &:hover { opacity: 0.85; }
-
-  &.current {
-    opacity: 1;
-    filter: drop-shadow(0 0 6px color-mix(in srgb, var(--chip-color) 85%, white));
-  }
-
-  rect {
-    fill: var(--active-bg);
-    stroke: var(--chip-color);
-    stroke-width: 1.5;
-  }
-
-  text {
-    font-size: 12px;
-    font-weight: 700;
-    fill: color-mix(in srgb, var(--chip-color) 70%, var(--fg));
-    pointer-events: none;
-  }
-}
-
-// program counter of the hex view: points at the next opcode and slides between them
-.pc {
-  fill: var(--fg);
-  transition: transform 0.2s ease;
-  pointer-events: none;
 }
 
 @keyframes pulse {
@@ -588,7 +525,7 @@
 }
 
 @keyframes card-in {
-  from { opacity: 0; }
+  from { opacity: 0; visibility: hidden; }
 }
 
 @keyframes shake {
@@ -616,7 +553,6 @@
     &.enter-replace.valid { animation: enter-replace 0.25s ease-out 0.15s both, valid-pulse 0.6s ease-out 0.4s; }
   }
 
-  .block.current.error,
   .line.current.error .code-text {
     animation: shake 0.3s ease;
   }
@@ -634,25 +570,6 @@
 
   .stack-item.exiting {
     display: none;
-  }
-}
-
-.section-box {
-  .box-border {
-    fill: none;
-    stroke: var(--grey);
-    stroke-width: 1;
-    stroke-dasharray: 6 4;
-  }
-
-  .box-label-bg {
-    fill: var(--stat-box-bg);
-  }
-
-  .box-label {
-    font-size: 12px;
-    font-weight: 700;
-    fill: var(--fg);
   }
 }
 
@@ -674,12 +591,22 @@
     max-width: none;
   }
 
-  // the hover card of a code line: shown after a short rest on the name, and never under the pointer's way
+  // the hover card of a code line: shown after a short rest on the name, and out of the pointer's way until then
   &.card {
     z-index: 2;
-    pointer-events: none;
-    user-select: none;
-    animation: card-in 0.1s ease 0.25s both;
+    animation: card-in 0.1s ease 0.5s both;
+
+    // invisible padding, so the card doesn't close right at its edge. On the side of the code it only covers CARD_GAP
+    &::before {
+      content: '';
+      position: absolute;
+      inset: -4px -12px -12px;
+      z-index: -1;
+    }
+
+    &.above::before {
+      inset: -12px -12px -4px;
+    }
   }
 
   .tooltip-title {

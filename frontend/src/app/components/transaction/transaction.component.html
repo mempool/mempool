@@ -212,8 +212,8 @@
 
     <app-transactions-list #txList [transactions]="[tx]" [cached]="isCached" [errorUnblinded]="errorUnblinded" [inputIndex]="inputIndex" [outputIndex]="outputIndex" [transactionPage]="true" [debuggable]="true" [debugIndex]="debugVin" (debugInput)="toggleScriptDebugger($event)"></app-transactions-list>
 
-    <ng-container *ngIf="debugVin !== null">
-      <app-script-debugger id="script-debugger" class="anchor" [tx]="tx" [vinIndex]="debugVin" [isMobile]="isMobile" (hide)="hideScriptDebugger()"></app-script-debugger>
+    <ng-container *ngIf="debugVin !== null && tx._debuggable?.[debugVin]">
+      <app-script-debugger id="script-debugger" class="anchor" [tx]="tx" [vinIndex]="debugVin" [isMobile]="isMobile" (selectInput)="setDebugVin($event)" (showInput)="txList.showDebuggedInput()" (hide)="hideScriptDebugger()"></app-script-debugger>
       <br>
     </ng-container>
 

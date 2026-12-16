@@ -1079,20 +1079,32 @@ export class TransactionComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   toggleScriptDebugger(vinIndex: number): void {
-    this.debugVin = this.debugVin === vinIndex ? null : vinIndex;
+    this.setDebugVin(this.debugVin === vinIndex ? null : vinIndex);
   }
 
   hideScriptDebugger(): void {
-    this.txList?.focusDebugLink(this.debugVin);
-    this.closeScriptDebugger();
+    this.txList?.showDebuggedInput();
+    this.setDebugVin(null);
   }
 
-  closeScriptDebugger(): void {
-    this.debugVin = null;
+  setDebugVin(vinIndex: number | null): void {
+    const params = new URLSearchParams(this.fragmentParams);
+    if (vinIndex === null) {
+      params.delete('debug');
+    } else {
+      params.set('vin', String(vinIndex));
+      params.delete('vout');
+      params.set('debug', 'true');
+    }
+    this.router.navigate([], {
+      relativeTo: this.route,
+      queryParamsHandling: 'merge',
+      fragment: this.formatFragment(params),
+      replaceUrl: true,
+    });
   }
 
   resetTransaction() {
-    this.closeScriptDebugger();
     this.firstLoad = false;
     this.firstFragmentScroll = this.fragmentAnchor !== null;
     this.scrolledFragmentAnchor = null;
@@ -1228,6 +1240,7 @@ export class TransactionComponent implements OnInit, AfterViewInit, OnDestroy {
     const anchor = Array.from(this.fragmentParams.entries()).find(([, value]) => value === '')?.[0] || null;
     this.inputIndex = inputIndex;
     this.outputIndex = outputIndex;
+    this.debugVin = this.fragmentParams.has('debug') ? inputIndex : null;
     if (this.fragmentParams.has('accelerate')) {
       this.forceAccelerationSummary = true;
     }

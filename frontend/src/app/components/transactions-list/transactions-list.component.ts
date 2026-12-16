@@ -247,7 +247,7 @@ export class TransactionsListComponent implements OnInit, OnChanges, AfterViewIn
     if (changes.inputIndex || changes.outputIndex || changes.rowLimit) {
       this.inputRowLimit = Math.max(this.rowLimit, (this.inputIndex || 0) + 3);
       this.outputRowLimit = Math.max(this.rowLimit, (this.outputIndex || 0) + 3);
-      if ((this.inputIndex || this.outputIndex) && !changes.transactions) {
+      if ((this.inputIndex || this.outputIndex) && !changes.transactions && this.debugIndex === null) {
         setTimeout(() => {
           const assetBoxElements = document.getElementsByClassName('assetBox');
           if (assetBoxElements && assetBoxElements[0]) {
@@ -714,8 +714,11 @@ export class TransactionsListComponent implements OnInit, OnChanges, AfterViewIn
     return false;
   }
 
-  focusDebugLink(vinIndex: number): void {
-    this.debugLinks.find(link => link.nativeElement.dataset.vin === String(vinIndex))?.nativeElement.focus();
+  showDebuggedInput(): void {
+    const link = this.debugLinks.find(debugLink => debugLink.nativeElement.dataset.vin === String(this.debugIndex))?.nativeElement;
+    link?.focus({ preventScroll: true });
+    const target = link ?? document.getElementsByClassName('assetBox')[0]; // with the details closed there is only the input's row
+    target?.scrollIntoView({ block: 'center' });
   }
 
   toggleShowFullScript(vinIndex: number): void {
