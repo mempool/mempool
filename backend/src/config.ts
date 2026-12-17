@@ -59,7 +59,7 @@ interface IConfig {
     REQUEST_TIMEOUT: number;
     FALLBACK_TIMEOUT: number;
     FALLBACK: string[];
-    MAX_BEHIND_TIP: number;
+    MAX_BEHIND_TIP: number | null;
   };
   LIGHTNING: {
     ENABLED: boolean;
@@ -236,7 +236,7 @@ const defaults: IConfig = {
     'REQUEST_TIMEOUT': 10000,
     'FALLBACK_TIMEOUT': 5000,
     'FALLBACK': [],
-    'MAX_BEHIND_TIP': 2,
+    'MAX_BEHIND_TIP': null,
   },
   'ELECTRUM': {
     'HOST': '127.0.0.1',
