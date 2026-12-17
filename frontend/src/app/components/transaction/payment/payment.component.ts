@@ -33,7 +33,7 @@ const DEFAULT_CONFS = 6;
 const LIQUID_DEFAULT_CONFS = 2;
 const MAX_CONFS = 1024;
 
-export type PaymentKind = 'received' | 'sent' | 'self-transfer';
+export type PaymentKind = 'received' | 'net received' | 'sent' | 'net sent' | 'self-transfer';
 
 type AssetMinimal = [string | null, string, string, number];
 
@@ -772,12 +772,18 @@ export class PaymentComponent implements OnInit, OnDestroy {
     if (!this.destinationInInputs(this.tx)) {
       return 'received';
     }
-    const spendsOnlyDestination = this.tx.vin.every(vin => this.destinationMatches(vin.prevout));
-    const paysOnlyDestination = !!this.tx.vout?.length && this.tx.vout.every(vout => vout.scriptpubkey_type === 'fee' || this.destinationMatches(vout));
-    if (spendsOnlyDestination && paysOnlyDestination) {
+
+    const allInputsAreDestination = this.tx.vin.every(vin => this.destinationMatches(vin.prevout));
+    const allOutputsAreDestination = !!this.tx.vout?.length && this.tx.vout.every(vout => vout.scriptpubkey_type === 'fee' || this.destinationMatches(vout));
+    if (allInputsAreDestination && allOutputsAreDestination) {
       return 'self-transfer';
     }
-    return this.amount > 0 ? 'received' : 'sent';
+
+    if (this.destinationInOutputs(this.tx)) {
+      return this.amount > 0 ? 'net received' : 'net sent';
+    }
+
+    return 'sent';
   }
 
   updateConfirmations(): void {

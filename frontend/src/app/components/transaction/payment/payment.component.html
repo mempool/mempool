@@ -127,8 +127,14 @@
           @case ('received') {
             <span class="label"><fa-icon [icon]="['fas', 'arrow-down']"></fa-icon><ng-container i18n="payment.kind.received|Received payment">Received</ng-container></span>
           }
+          @case ('net received') {
+            <span class="label"><fa-icon [icon]="['fas', 'arrow-down']"></fa-icon><ng-container i18n="payment.kind.net-received|Received payment">Net received</ng-container></span>
+          }
           @case ('sent') {
             <span class="label"><fa-icon [icon]="['fas', 'arrow-up']"></fa-icon><ng-container i18n="payment.kind.sent|Sent payment">Sent</ng-container></span>
+          }
+          @case ('net sent') {
+            <span class="label"><fa-icon [icon]="['fas', 'arrow-up']"></fa-icon><ng-container i18n="payment.kind.net-sent|Sent payment">Net sent</ng-container></span>
           }
           @case ('self-transfer') {
             <span class="label"><fa-icon [icon]="['fas', 'arrow-right-arrow-left']"></fa-icon><ng-container i18n="payment.kind.self-transfer|Self transfer">Self-transfer</ng-container></span>
@@ -162,7 +168,7 @@
         </div>
       }
       <div class="address">
-        @if (paymentKind === 'received') {
+        @if (paymentKind === 'received' || paymentKind === 'net received') {
           <span class="direction" i18n="payment.address.by|Address that received the payment">by</span>
         } @else {
           <span class="direction" i18n="payment.address.from|Address that sent the payment">from</span>
