@@ -137,8 +137,8 @@ class LightningStatsImporter {
     let medBaseFee = 0;
     let avgCapacity = 0;
 
-    avgFeeRate /= Math.max(networkGraph.edges.length, 1);
-    avgBaseFee /= Math.max(networkGraph.edges.length, 1);
+    avgFeeRate /= Math.max(feeRates.length, 1);
+    avgBaseFee /= Math.max(baseFees.length, 1);
 
     if (capacities.length > 0) {
       medCapacity = capacities.sort((a, b) => b - a)[Math.round(capacities.length / 2 - 1)];
