@@ -138,6 +138,18 @@ export class ElectrsApiService {
     );
   }
 
+  getScriptHashAddress$(scriptHash: string): Observable<Address> {
+    return this.httpClient.get<ScriptHash>(this.apiBaseUrl + this.apiBasePath + '/api/scripthash/' + scriptHash).pipe(
+      switchMap((scripthash: ScriptHash) => {
+        return of({
+          ...scripthash,
+          address: scriptHash,
+          is_scripthash: true,
+        });
+      })
+    );
+  }
+
   getAddressTransactions$(address: string,  txid?: string): Observable<Transaction[]> {
     let params = new HttpParams();
     if (txid) {
@@ -191,10 +203,22 @@ export class ElectrsApiService {
     );
   }
 
+  getScriptHashTransactionsByHash$(scriptHash: string, txid?: string): Observable<Transaction[]> {
+    let params = new HttpParams();
+    if (txid) {
+      params = params.append('after_txid', txid);
+    }
+    return this.httpClient.get<Transaction[]>(this.apiBaseUrl + this.apiBasePath + '/api/scripthash/' + scriptHash + '/txs', { params });
+  }
+
   getScriptHashTransactionsChain$(script: string, lastSeenTxid?: string): Observable<Transaction[]> {
     return from(calcScriptHash$(script)).pipe(
       switchMap(scriptHash => this.httpClient.get<Transaction[]>(this.apiBaseUrl + this.apiBasePath + '/api/scripthash/' + scriptHash + '/txs/chain' + (lastSeenTxid ? '/' + lastSeenTxid : ''))),
     );
+  }
+
+  getScriptHashTransactionsChainByHash$(scriptHash: string, lastSeenTxid?: string): Observable<Transaction[]> {
+    return this.httpClient.get<Transaction[]>(this.apiBaseUrl + this.apiBasePath + '/api/scripthash/' + scriptHash + '/txs/chain' + (lastSeenTxid ? '/' + lastSeenTxid : ''));
   }
 
   getScriptHashesTransactions$(scripts: string[],  txid?: string): Observable<Transaction[]> {
@@ -217,6 +241,10 @@ export class ElectrsApiService {
     );
   }
 
+  getScriptHashSummaryByHash$(scriptHash: string): Observable<AddressTxSummary[]> {
+    return this.httpClient.get<AddressTxSummary[]>(this.apiBaseUrl + this.apiBasePath + '/api/scripthash/' + scriptHash + '/txs/summary');
+  }
+
   getAddressUtxos$(address: string): Observable<Utxo[]> {
     return this.httpClient.get<Utxo[]>(this.apiBaseUrl + this.apiBasePath + '/api/address/' + address + '/utxo');
   }
@@ -225,6 +253,10 @@ export class ElectrsApiService {
     return from(calcScriptHash$(script)).pipe(
       switchMap(scriptHash => this.httpClient.get<Utxo[]>(this.apiBaseUrl + this.apiBasePath + '/api/scripthash/' + scriptHash + '/utxo')),
     );
+  }
+
+  getScriptHashUtxosByHash$(scriptHash: string): Observable<Utxo[]> {
+    return this.httpClient.get<Utxo[]>(this.apiBaseUrl + this.apiBasePath + '/api/scripthash/' + scriptHash + '/utxo');
   }
 
   getScriptHashesSummary$(scripts: string[],  txid?: string): Observable<AddressTxSummary[]> {

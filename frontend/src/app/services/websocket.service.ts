@@ -14,6 +14,8 @@ import { MinersService } from '@app/services/miners.service';
 const OFFLINE_RETRY_AFTER_MS = 2000;
 const OFFLINE_PING_CHECK_AFTER_MS = 30000;
 const EXPECT_PING_RESPONSE_AFTER_MS = 5000;
+const DEPLOY_RELOAD_MIN_MS = 60_000;
+const DEPLOY_RELOAD_JITTER_MS = 60_000;
 
 const initData = makeStateKey('/api/v1/init-data');
 
@@ -33,6 +35,7 @@ export class WebsocketService {
   private isTrackingRbf: 'all' | 'fullRbf' | false = false;
   private isTrackingRbfSummary = false;
   private isTrackingAddress: string | false = false;
+  private isTrackingScriptPubkeys: string[] | false = false;
   private isTrackingAddresses: string[] | false = false;
   private trackAddressesRequest = 0;
   /**
@@ -48,6 +51,7 @@ export class WebsocketService {
   private trackingMempoolBlockNetwork: string;
   private stoppingTrackMempoolBlock: any | null = null;
   private latestGitCommit = '';
+  private reloadScheduled = false;
   private onlineCheckTimeout: number;
   private onlineCheckTimeoutTwo: number;
   private subscription: Subscription;
@@ -95,6 +99,9 @@ export class WebsocketService {
         this.stateService.resetChainTip();
 
         this.reconnectWebsocket();
+        if (this.lastWant) {
+          this.want(JSON.parse(this.lastWant), true);
+        }
       });
     }
   }
@@ -143,6 +150,9 @@ export class WebsocketService {
           }
           if (this.isTrackingAddress) {
             this.startTrackAddress(this.isTrackingAddress);
+          }
+          if (this.isTrackingScriptPubkeys) {
+            this.startTrackScriptPubkeys(this.isTrackingScriptPubkeys);
           }
           if (this.isTrackingAddresses) {
             this.startTrackAddresses(this.isTrackingAddresses, this.trackAddressesRequest);
@@ -201,8 +211,24 @@ export class WebsocketService {
   }
 
   stopTrackingAddress() {
+    if (!this.isTrackingAddress) {
+      return;
+    }
     this.websocketSubject.next({ 'track-address': 'stop' });
     this.isTrackingAddress = false;
+  }
+
+  startTrackScriptPubkeys(scriptpubkeys: string[]) {
+    this.websocketSubject.next({ 'track-scriptpubkeys': scriptpubkeys });
+    this.isTrackingScriptPubkeys = scriptpubkeys;
+  }
+
+  stopTrackingScriptPubkeys() {
+    if (!this.isTrackingScriptPubkeys) {
+      return;
+    }
+    this.websocketSubject.next({ 'track-scriptpubkeys': [] });
+    this.isTrackingScriptPubkeys = false;
   }
 
   /** Returns the request's number; a refusal is published on trackAddressesError$ with it. */
@@ -462,12 +488,11 @@ export class WebsocketService {
 
       if (!this.latestGitCommit) {
         this.latestGitCommit = response.backendInfo.gitCommit;
-      } else {
-        if (this.latestGitCommit !== response.backendInfo.gitCommit) {
-          setTimeout(() => {
-            window.location.reload();
-          }, Math.floor(Math.random() * 60000) + 60000);
-        }
+      } else if (this.latestGitCommit !== response.backendInfo.gitCommit && !this.reloadScheduled) {
+        this.reloadScheduled = true;
+        setTimeout(() => {
+          window.location.reload();
+        }, Math.floor(Math.random() * DEPLOY_RELOAD_JITTER_MS) + DEPLOY_RELOAD_MIN_MS);
       }
     }
 
@@ -485,6 +510,10 @@ export class WebsocketService {
 
     if (response['multi-address-transactions']) {
       this.stateService.multiAddressTransactions$.next(response['multi-address-transactions']);
+    }
+
+    if (response['multi-scriptpubkey-transactions']) {
+      this.stateService.multiScriptPubkeyTransactions$.next(response['multi-scriptpubkey-transactions']);
     }
 
     if (response.pong) {
