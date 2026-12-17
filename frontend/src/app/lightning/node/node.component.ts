@@ -56,6 +56,10 @@ export class NodeComponent implements OnInit {
       .pipe(
         switchMap((params: ParamMap) => {
           this.publicKey = params.get('public_key');
+          this.selectedSocketIndex = 0;
+          this.qrCodeVisible = false;
+          this.showDetails = false;
+          this.showFeatures = false;
           this.tlvRecords = [];
           this.liquidityAd = null;
           return this.lightningApiService.getNode$(params.get('public_key'));

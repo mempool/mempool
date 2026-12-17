@@ -60,17 +60,17 @@
   },
   "dependencies": {
     "@angular-devkit/build-angular": "^20.3.43",
-    "@angular/animations": "^20.3.35",
+    "@angular/animations": "^20.3.36",
     "@angular/cli": "^20.3.43",
-    "@angular/common": "^20.3.35",
-    "@angular/compiler": "^20.3.35",
-    "@angular/core": "^20.3.35",
-    "@angular/forms": "^20.3.35",
-    "@angular/localize": "^20.3.35",
-    "@angular/platform-browser": "^20.3.35",
-    "@angular/platform-browser-dynamic": "^20.3.35",
-    "@angular/platform-server": "^20.3.35",
-    "@angular/router": "^20.3.35",
+    "@angular/common": "^20.3.36",
+    "@angular/compiler": "^20.3.36",
+    "@angular/core": "^20.3.36",
+    "@angular/forms": "^20.3.36",
+    "@angular/localize": "^20.3.36",
+    "@angular/platform-browser": "^20.3.36",
+    "@angular/platform-browser-dynamic": "^20.3.36",
+    "@angular/platform-server": "^20.3.36",
+    "@angular/router": "^20.3.36",
     "@angular/ssr": "^20.3.43",
     "@fortawesome/angular-fontawesome": "^3.0.0",
     "@fortawesome/fontawesome-common-types": "~6.7.2",
@@ -93,8 +93,8 @@
     "zone.js": "~0.15.1"
   },
   "devDependencies": {
-    "@angular/compiler-cli": "^20.3.35",
-    "@angular/language-service": "^20.3.35",
+    "@angular/compiler-cli": "^20.3.36",
+    "@angular/language-service": "^20.3.36",
     "@types/node": "^24.9.2",
     "@typescript-eslint/eslint-plugin": "^8.46.2",
     "@typescript-eslint/parser": "^8.46.2",
@@ -108,14 +108,23 @@
   },
   "optionalDependencies": {
     "@cypress/schematic": "^2.5.0",
-    "cypress": "^15.21.1",
+    "cypress": "^15.21.2",
     "cypress-fail-on-console-error": "~5.1.1",
     "cypress-wait-until": "^3.0.1",
     "mock-socket": "~9.3.1",
     "start-server-and-test": "~2.1.2"
   },
   "overrides": {
-    "tar": "^7.5.5",
+    "css-what": "^8.1.0",
+    "glob": {
+      ".": "^14.0.8",
+      "minimatch": {
+        "brace-expansion": "~5.0.12"
+      }
+    },
+    "tar": "^7.5.24",
+    "uuid": "^11.1.1",
+    "websocket-driver": "^0.8.3",
     "vite": {
       "esbuild": "0.28.1"
     }

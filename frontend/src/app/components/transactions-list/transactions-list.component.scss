@@ -100,6 +100,9 @@
 	&.sighash-131 {
 		--sigColor: var(--pink);
 	}
+	&.sig-puzzle {
+		--sigColor: var(--info);
+	}
 	&.sig-no-lock {
 		--sigColor: var(--red);
 	}
@@ -326,6 +329,13 @@ h2 {
 }
 
 .vin-witness {
+	.marker {
+		display: block;
+		color: var(--transparent-fg);
+		user-select: none;
+		word-break: normal;
+	}
+
 	.witness-item {
 		overflow: hidden;	
 	}
@@ -402,6 +412,19 @@ h2 {
 
 		@media (max-width: 480px) {
 			padding: 4px;
+		}
+	}
+}
+
+// on a phone the nested table is about 160px wide: put each value under its label
+.control-block-info.pqsb-parameters tr td {
+	@media (max-width: 480px) {
+		display: block;
+		width: 100%;
+
+		&:first-child {
+			color: var(--transparent-fg);
+			padding-bottom: 0;
 		}
 	}
 }
