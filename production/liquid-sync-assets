@@ -3,7 +3,7 @@ set -e
 
 export NVM_DIR="$HOME/.nvm"
 source "$NVM_DIR/nvm.sh"
-nvm use v26.13.1
+nvm use v26.14.0
 
 cd "$HOME/liquid/frontend"
 npm run sync-assets

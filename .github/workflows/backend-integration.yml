@@ -15,11 +15,11 @@ jobs:
     if: "(github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'ops') && !contains(github.head_ref, 'ops/')) || github.event_name == 'push'"
     strategy:
       matrix:
-        node: ["26.13.1"]
+        node: ["26.14.0"]
       fail-fast: false
     runs-on: mempool-ci
 
-    name: Backend Integration Tests - node ${{ matrix.node }}
+    name: Backend Integration Tests
     
     steps:
       - name: Checkout
