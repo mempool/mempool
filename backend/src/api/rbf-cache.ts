@@ -72,6 +72,7 @@ class RbfCache {
 
   private evictionCount = 0;
   private staleCount = 0;
+  private revision = 0;
 
   constructor() {
     setInterval(this.cleanup.bind(this), 1000 * 60 * 10);
@@ -97,6 +98,7 @@ class RbfCache {
   private addTree(txid: string, tree: RbfTree): void {
     this.rbfTrees.set(txid, tree);
     this.dirtyTrees.add(txid);
+    this.revision++;
     this.queueCacheEvent({ op: CacheOp.Add, type: 'tree', txid });
   }
 
@@ -112,6 +114,7 @@ class RbfCache {
 
   private removeTree(txid: string): void {
     this.rbfTrees.delete(txid);
+    this.revision++;
     this.queueCacheEvent({ op: CacheOp.Remove, type: 'tree', txid });
   }
 
@@ -253,6 +256,10 @@ class RbfCache {
     return this.txs.get(txId);
   }
 
+  public getRevision(): number {
+    return this.revision;
+  }
+
   public getRbfTree(txId: string): RbfTree | void {
     return this.rbfTrees.get(this.treeMap.get(txId) || '');
   }
@@ -369,6 +376,7 @@ class RbfCache {
   }
 
   private setTreeMined(tree: RbfTree, txid: string): void {
+    this.revision++;
     if (tree.tx.txid === txid) {
       tree.tx.mined = true;
     } else {

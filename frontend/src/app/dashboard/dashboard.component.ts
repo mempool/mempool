@@ -77,7 +77,7 @@ export class DashboardComponent implements OnInit, OnDestroy, AfterViewInit {
   goggleCycle: { index: number, name: string, mode: FilterMode, filters: string[], gradient: GradientMode }[] = [
     { index: 0, name: $localize`:@@dfc3c34e182ea73c5d784ff7c8135f087992dac1:All`, mode: 'and', filters: [], gradient: 'age' },
     { index: 1, name: $localize`Consolidation`, mode: 'and', filters: ['consolidation'], gradient: 'fee' },
-    { index: 2, name: $localize`Coinjoin`, mode: 'and', filters: ['coinjoin'], gradient: 'fee' },
+    { index: 2, name: $localize`Post-Quantum`, mode: 'and', filters: ['post_quantum'], gradient: 'fee' },
     { index: 3, name: $localize`Data`, mode: 'or', filters: ['inscription', 'fake_pubkey', 'fake_scripthash', 'op_return'], gradient: 'fee' },
   ];
   goggleFlags = 0n;
@@ -420,6 +420,10 @@ export class DashboardComponent implements OnInit, OnDestroy, AfterViewInit {
 
   trackByBlock(index: number, block: BlockExtended) {
     return block.height;
+  }
+
+  trackByTxid(index: number, tx: { txid: string }): string {
+    return tx.txid;
   }
 
   getArrayFromNumber(num: number): number[] {
