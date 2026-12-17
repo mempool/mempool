@@ -19,7 +19,8 @@ try {
 }
 
 const { mainnet, ...networks } = require('./proxy.conf.networks');
-const root = configContent && configContent.BASE_MODULE === 'liquid' ? networks.liquid : mainnet;
+const { BASE_MODULE, ROOT_NETWORK } = configContent || {};
+const root = networks[ROOT_NETWORK] || (BASE_MODULE === 'liquid' ? networks.liquid : mainnet);
 
 let PROXY_CONFIG = [];
 
