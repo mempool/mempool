@@ -18,87 +18,38 @@ try {
   }
 }
 
+const { mainnet, ...networks } = require('./proxy.conf.networks');
+const root = configContent && configContent.BASE_MODULE === 'liquid' ? networks.liquid : mainnet;
+
 let PROXY_CONFIG = [];
 
-if (configContent && configContent.BASE_MODULE === 'liquid') {
+for (const [network, ports] of Object.entries(networks)) {
   PROXY_CONFIG.push(...[
     {
-      context: ['/liquid/api/v1/**'],
-      target: `http://127.0.0.1:8999`,
+      context: [`/${network}/api/v1/**`],
+      target: `http://127.0.0.1:${ports.backend}`,
       secure: false,
       ws: true,
       changeOrigin: true,
       proxyTimeout: 30000,
       pathRewrite: {
-          "^/liquid": ""
+          [`^/${network}`]: ""
       },
     },
     {
-      context: ['/liquid/api/**'],
-      target: `http://127.0.0.1:3000`,
+      context: [`/${network}/api/**`],
+      target: `http://127.0.0.1:${ports.esplora}`,
       secure: false,
       changeOrigin: true,
       proxyTimeout: 30000,
       pathRewrite: {
-          "^/liquid/api/": ""
-      },
-    },
-    {
-      context: ['/liquidtestnet/api/v1/**'],
-      target: `http://127.0.0.1:8999`,
-      secure: false,
-      ws: true,
-      changeOrigin: true,
-      proxyTimeout: 30000,
-      pathRewrite: {
-          "^/liquidtestnet": ""
-      },
-    },
-    {
-      context: ['/liquidtestnet/api/**'],
-      target: `http://127.0.0.1:3000`,
-      secure: false,
-      changeOrigin: true,
-      proxyTimeout: 30000,
-      pathRewrite: {
-          "^/liquidtestnet/api/": "/"
+          [`^/${network}/api`]: ""
       },
     },
   ]);
 }
 
 PROXY_CONFIG.push(...[
-  {
-    context: ['/testnet/api/v1/lightning/**'],
-    target: `http://127.0.0.1:8999`,
-    secure: false,
-    changeOrigin: true,
-    proxyTimeout: 30000,
-    pathRewrite: {
-        "^/testnet": ""
-    },
-  },
-  {
-    context: ['/regtest/api/v1/**'],
-    target: `http://127.0.0.1:8999`,
-    secure: false,
-    ws: true,
-    changeOrigin: true,
-    proxyTimeout: 30000,
-    pathRewrite: {
-        "^/regtest": ""
-    },
-  },
-  {
-    context: ['/regtest/api/**'],
-    target: `http://127.0.0.1:3000`,
-    secure: false,
-    changeOrigin: true,
-    proxyTimeout: 30000,
-    pathRewrite: {
-        "^/regtest/api": ""
-    },
-  },
   /* Optional proxy to route dev to official acceleration services
   {
     context: ['/api/v1/services/accelerator/**'],
@@ -121,7 +72,7 @@ PROXY_CONFIG.push(...[
   },
   {
     context: ['/api/v1/**'],
-    target: `http://127.0.0.1:8999`,
+    target: `http://127.0.0.1:${root.backend}`,
     secure: false,
     ws: true,
     changeOrigin: true,
@@ -129,7 +80,7 @@ PROXY_CONFIG.push(...[
   },
   {
     context: ['/api/**'],
-    target: `http://127.0.0.1:3000`,
+    target: `http://127.0.0.1:${root.esplora}`,
     secure: false,
     changeOrigin: true,
     proxyTimeout: 30000,

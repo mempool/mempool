@@ -18,64 +18,43 @@ try {
   }
 }
 
+const { mainnet, ...networks } = require('./proxy.conf.networks');
+const root = configContent && configContent.BASE_MODULE === 'liquid' ? networks.liquid : mainnet;
+
 let PROXY_CONFIG = [];
 
-if (configContent && configContent.BASE_MODULE === 'liquid') {
-  PROXY_CONFIG.push(...[
-    {
-      context: ['/liquid/api/v1/**'],
-      target: `http://localhost:8999`,
-      secure: false,
-      ws: true,
-      changeOrigin: true,
-      proxyTimeout: 30000,
-      pathRewrite: {
-          "^/liquid": ""
-      },
-    },
-    {
-      context: ['/liquid/api/**'],
-      target: `https://liquid.network`,
-      secure: false,
-      changeOrigin: true,
-      proxyTimeout: 30000,
-    },
-    {
-      context: ['/liquidtestnet/api/v1/**'],
-      target: `http://localhost:8999`,
-      secure: false,
-      ws: true,
-      changeOrigin: true,
-      proxyTimeout: 30000,
-      pathRewrite: {
-          "^/liquidtestnet": ""
-      },
-    },
-    {
-      context: ['/liquidtestnet/api/**'],
-      target: `https://liquid.network`,
-      secure: false,
-      changeOrigin: true,
-      proxyTimeout: 30000,
-    },
-  ]);
-}
-
-PROXY_CONFIG.push(...[
-  {
-    context: ['/regtest/api/v1/**'],
-    target: `http://localhost:8999`,
+for (const [network, ports] of Object.entries(networks)) {
+  PROXY_CONFIG.push({
+    context: [`/${network}/api/v1/**`],
+    target: `http://localhost:${ports.backend}`,
     secure: false,
     ws: true,
     changeOrigin: true,
     proxyTimeout: 30000,
     pathRewrite: {
-        "^/regtest": ""
+        [`^/${network}`]: ""
     },
+  });
+}
+
+PROXY_CONFIG.push(...[
+  {
+    context: ['/testnet/api/**', '/testnet4/api/**', '/signet/api/**'],
+    target: `https://mempool.space`,
+    secure: false,
+    changeOrigin: true,
+    proxyTimeout: 30000,
+  },
+  {
+    context: ['/liquid/api/**', '/liquidtestnet/api/**'],
+    target: `https://liquid.network`,
+    secure: false,
+    changeOrigin: true,
+    proxyTimeout: 30000,
   },
   {
     context: ['/regtest/api/**'],
-    target: `http://localhost:8999`,
+    target: `http://localhost:${networks.regtest.backend}`,
     secure: false,
     changeOrigin: true,
     proxyTimeout: 30000,
@@ -93,7 +72,7 @@ PROXY_CONFIG.push(...[
   },
   {
     context: ['/api/v1/**'],
-    target: `http://localhost:8999`,
+    target: `http://localhost:${root.backend}`,
     secure: false,
     ws: true,
     changeOrigin: true,
