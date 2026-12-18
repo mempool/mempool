@@ -1,5 +1,5 @@
 import { TransactionFlags } from '@app/shared/filters.utils';
-import { getVarIntLength, parseMultisigScript, isPoint, parseTapscriptMultisig, parseTapscriptUnanimousMultisig, ScriptInfo } from '@app/shared/script.utils';
+import { getVarIntLength, parseMultisigScript, isPoint, parseTapscriptMultisig, parseTapscriptUnanimousMultisig, ScriptInfo, isPqbV1Script, isPostQuantumInput, postQuantumScheme, pqbUnlockItems, extractInputWitnessScriptHex, extractLastPushHex, isShortNonceDERSig } from '@app/shared/script.utils';
 import { Transaction, Vin, Vout } from '@interfaces/electrs.interface';
 import { CpfpInfo, RbfInfo, TransactionStripped } from '@interfaces/node-api.interface';
 import { StateService } from '@app/services/state.service';
@@ -171,6 +171,15 @@ export const SighashLabels: Record<number, string> = {
 export interface SigInfo {
   signature: string;
   sighash: SighashValue;
+  pqPuzzle?: string;
+}
+
+export function getSigLabel(sig: SigInfo): string {
+  const base = SighashLabels[sig.sighash];
+  if (sig.pqPuzzle) {
+    return $localize`:@@pq.sig.puzzle-signature:${base}:sighash: (${sig.pqPuzzle}:scheme: puzzle signature)`;
+  }
+  return base;
 }
 
 export class Sighash {
@@ -271,7 +280,20 @@ export function extractSchnorrSignatures(witnesses: string[]): SigInfo[] {
 }
 
 export function processInputSignatures(vin: Vin): SigInfo[] {
+  // before the switch: a PQB lock from a PSBT is typed multisig
+  if (isPqbV1Script(vin.prevout?.scriptpubkey)) {
+    // only item 60 is the owner's signature; the menu secrets at 53, 55 and 58 are DER-shaped too
+    return extractDERSignaturesWitness(pqbUnlockItems(vin.scriptsig_asm)?.[60].split(' ').slice(1));
+  }
   const addressType = vin.prevout?.scriptpubkey_type as AddressType;
+  const bareScheme = addressType !== 'op_return' ? postQuantumScheme(vin.prevout?.scriptpubkey) : undefined;
+  // PQSB needs ECDSA signatures, so a taproot script is never PQSB: skip parsing it (inscriptions can be megabytes)
+  const witnessScript = addressType !== 'v1_p2tr' ? extractInputWitnessScriptHex(vin) : undefined;
+  const witnessScheme = witnessScript ? postQuantumScheme(witnessScript) : undefined;
+  const redeemScript = addressType === 'p2sh' && !vin.witness?.length ? extractLastPushHex(vin.scriptsig) : undefined;
+  const redeemScheme = redeemScript ? postQuantumScheme(redeemScript) : undefined;
+  const isPqsb = bareScheme === 'pqsb' || witnessScheme === 'pqsb' || redeemScheme === 'pqsb';
+
   let signatures: SigInfo[] = [];
   switch(addressType) {
     case 'p2pk':
@@ -297,8 +319,17 @@ export function processInputSignatures(vin: Vin): SigInfo[] {
       signatures = extractSchnorrSignatures(taprootInfo.stack);
     } break;
     default:
-      // non-signed input types?
+      if (bareScheme === 'pqsb') {
+        signatures = extractDERSignaturesASM(vin.scriptsig_asm);
+      }
       break;
+  }
+  if (isPqsb) {
+    for (const sig of signatures) {
+      if (isShortNonceDERSig(sig.signature)) {
+        sig.pqPuzzle = 'PQSB';
+      }
+    }
   }
   return signatures;
 }
@@ -875,6 +906,9 @@ export function getTransactionFlags(tx: Transaction, cpfpInfo?: CpfpInfo, replac
     if (vin.prevout?.scriptpubkey_address) {
       reusedInputAddresses[vin.prevout?.scriptpubkey_address] = (reusedInputAddresses[vin.prevout?.scriptpubkey_address] || 0) + 1;
     }
+    if (isPostQuantumInput(vin)) {
+      flags |= TransactionFlags.post_quantum;
+    }
     inValues[vin.prevout?.value || Math.random()] = (inValues[vin.prevout?.value || Math.random()] || 0) + 1;
   }
   if (rbf) {
@@ -908,6 +942,9 @@ export function getTransactionFlags(tx: Transaction, cpfpInfo?: CpfpInfo, replac
       case 'v0_p2wsh': flags |= TransactionFlags.p2wsh; break;
       case 'v1_p2tr': flags |= TransactionFlags.p2tr; break;
       case 'op_return': flags |= TransactionFlags.op_return; break;
+    }
+    if (vout.scriptpubkey_type !== 'op_return' && postQuantumScheme(vout.scriptpubkey)) {
+      flags |= TransactionFlags.post_quantum;
     }
     if (vout.scriptpubkey_address) {
       reusedOutputAddresses[vout.scriptpubkey_address] = (reusedOutputAddresses[vout.scriptpubkey_address] || 0) + 1;
@@ -2006,6 +2043,26 @@ export function addressToScriptPubKey(address: string, network: string): { scrip
   }
   
   return { scriptPubKey: null, type };
+}
+
+export function isValidAddress(address: string, network: string): boolean {
+  if (!['', 'mainnet', 'testnet', 'testnet4', 'signet'].includes(network || '') || address.startsWith('0')) {
+    return true;
+  }
+  const hrp = ['testnet', 'testnet4', 'signet'].includes(network) ? 'tb1' : 'bc1';
+  if (address.toLowerCase().startsWith(hrp)) {
+    const spk = [address.toLowerCase(), address.toUpperCase()].includes(address) && bech32ToSpk(address, network);
+    if (!spk) {
+      return false;
+    }
+    const version = parseInt(spk.slice(0, 2), 16);
+    const length = parseInt(spk.slice(2, 4), 16);
+    const { encoding } = bech32Decode(address);
+    return version === 0
+      ? encoding === 'bech32' && (length === 20 || length === 32)
+      : version <= 0x60 && encoding === 'bech32m' && length >= 2 && length <= 40;
+  }
+  return base58ToSpk(address, network) !== null;
 }
 
 function p2pkh(pubKeyHash: string, network: string): string {
