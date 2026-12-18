@@ -1,7 +1,7 @@
 import { Component, ChangeDetectionStrategy, Input, Output, OnChanges, SimpleChanges, EventEmitter, ChangeDetectorRef } from '@angular/core';
 import { Transaction } from '@interfaces/electrs.interface';
 import { Acceleration, SinglePoolStats } from '@interfaces/node-api.interface';
-import { EChartsOption, PieSeriesOption } from '@app/graphs/echarts';
+import { EChartsOption, PieSeriesOption, echarts } from '@app/graphs/echarts';
 import { MiningStats } from '@app/services/mining.service';
 
 function lighten(color, p): { r, g, b } {
@@ -88,7 +88,7 @@ export class ActiveAccelerationBox implements OnChanges {
       data.push(getDataItem(
         pool.lastEstimatedHashrate,
         color,
-        `<b style="color: white">${pool.name} (${poolShare}%)</b>`,
+        `<b style="color: white">${echarts.format.encodeHTML(pool.name)} (${poolShare}%)</b>`,
         true,
       ) as PieSeriesOption);
     });

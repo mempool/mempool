@@ -7,7 +7,7 @@ import { faFilter, faAngleDown, faAngleUp, faAngleRight, faAngleLeft, faBolt, fa
   faFileAlt, faRedoAlt, faArrowAltCircleRight, faExternalLinkAlt, faListUl, faDownload, faQrcode, faArrowRightArrowLeft, faArrowsRotate, faCircleLeft,
   faFastForward, faWallet, faUserClock, faWrench, faUserFriends, faQuestionCircle, faHistory, faSignOutAlt, faKey, faSuitcase, faIdCardAlt, faNetworkWired, faUserCheck,
   faCircleCheck, faUserCircle, faCheck, faRocket, faScaleBalanced, faHourglassStart, faHourglassHalf, faHourglassEnd, faWandMagicSparkles, faTimeline,
-  faCircleXmark, faCalendarCheck, faMoneyBillTrendUp, faRobot, faShareNodes, faCreditCard, faMicroscope, faExclamationTriangle, faLockOpen, faPaperclip, faAddressCard,
+  faCircleXmark, faCalendarCheck, faMoneyBillTrendUp, faRobot, faShareNodes, faCreditCard, faMicroscope, faExclamationTriangle, faLockOpen, faAtom, faPaperclip, faAddressCard,
   faMedal, faBug, faFilePdf, faPiggyBank, faLayerGroup, faHeart, faCashRegister, faCodeFork, faCode, 
   faCalendar, faPause, faPlay, faExpand, faCompress} from '@fortawesome/free-solid-svg-icons';
 import { InfiniteScrollDirective } from '@app/shared/directives/infinite-scroll.directive';
@@ -53,6 +53,8 @@ import { RouterModule } from '@angular/router';
 import { CapAddressPipe } from '@app/shared/pipes/cap-address-pipe/cap-address-pipe';
 import { StartComponent } from '@components/start/start.component';
 import { TransactionsListComponent } from '@components/transactions-list/transactions-list.component';
+import { AddressBlocksComponent } from '@components/address-blocks/address-blocks.component';
+import { AddressBlockGroupHeaderComponent } from '@components/address-block-group-header/address-block-group-header.component';
 import { BlockOverviewGraphComponent } from '@components/block-overview-graph/block-overview-graph.component';
 import { BlockOverviewTooltipComponent } from '@components/block-overview-tooltip/block-overview-tooltip.component';
 import { BlockFiltersComponent } from '@components/block-filters/block-filters.component';
@@ -184,6 +186,8 @@ import { GithubLogin } from '@components/github-login.component/github-login.com
     BlockOverviewTooltipComponent,
     BlockFiltersComponent,
     TransactionsListComponent,
+    AddressBlocksComponent,
+    AddressBlockGroupHeaderComponent,
     AddressGroupComponent,
     SearchFormComponent,
     AddressLabelsComponent,
@@ -339,6 +343,8 @@ import { GithubLogin } from '@components/github-login.component/github-login.com
     BlockOverviewTooltipComponent,
     BlockFiltersComponent,
     TransactionsListComponent,
+    AddressBlocksComponent,
+    AddressBlockGroupHeaderComponent,
     AddressGroupComponent,
     SearchFormComponent,
     AddressLabelsComponent,
@@ -485,6 +491,7 @@ export class SharedModule {
     library.addIcons(faMicroscope);
     library.addIcons(faExclamationTriangle);
     library.addIcons(faLockOpen);
+    library.addIcons(faAtom);
     library.addIcons(faPaperclip);
     library.addIcons(faMedal);
     library.addIcons(faAddressCard);

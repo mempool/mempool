@@ -15,7 +15,7 @@ jobs:
     if: "(github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'ops') && !contains(github.head_ref, 'ops/')) || github.event_name == 'push'"
     strategy:
       matrix:
-        node: ["26.12.1"]
+        node: ["26.15.1"]
         flavor: ["dev", "prod"]
       fail-fast: false
     runs-on: mempool-ci
@@ -28,7 +28,7 @@ jobs:
           path: ${{ matrix.node }}/${{ matrix.flavor }}
 
       - name: Setup Node
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: ${{ matrix.node }}
           registry-url: "https://registry.npmjs.org"
@@ -100,7 +100,7 @@ jobs:
     name: "Cache assets for builds"
     strategy:
       matrix:
-        node: ["26.12.1"]
+        node: ["26.15.1"]
     runs-on: mempool-ci
     steps:
       - name: Checkout
@@ -109,7 +109,7 @@ jobs:
           path: assets
 
       - name: Setup Node
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: ${{ matrix.node }}
           registry-url: "https://registry.npmjs.org"
@@ -209,7 +209,7 @@ jobs:
     if: "(github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'ops') && !contains(github.head_ref, 'ops/')) || github.event_name == 'push'"
     strategy:
       matrix:
-        node: ["26.12.1"]
+        node: ["26.15.1"]
         flavor: ["dev", "prod"]
       fail-fast: false
     runs-on: mempool-ci
@@ -222,7 +222,7 @@ jobs:
           path: ${{ matrix.node }}/${{ matrix.flavor }}
 
       - name: Setup Node
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: ${{ matrix.node }}
           registry-url: "https://registry.npmjs.org"
@@ -314,7 +314,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node: ["26.12.1"]
+        node: ["26.15.1"]
         module: ["mempool", "liquid", "testnet4"]
 
     name: E2E tests for ${{ matrix.module }}
@@ -325,7 +325,7 @@ jobs:
           path: ${{ matrix.module }}
 
       - name: Setup node
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: ${{ matrix.node }}
           cache: "npm"
@@ -377,12 +377,17 @@ jobs:
       - name: Unzip assets before building (src/resources)
         run: unzip -o promo-video-assets.zip -d ${{ matrix.module }}/frontend/src/resources/promo-video
 
+      - name: Install dependencies and Cypress binary
+        working-directory: ${{ matrix.module }}/frontend
+        run: npm ci && npx cypress install
+
       # mempool
       - name: Chrome browser tests (${{ matrix.module }})
         if: ${{ matrix.module == 'mempool' }}
         uses: cypress-io/github-action@bc982daf1fc26474fa0cf2c355d6c910616ce411 # v7.4.7
         with:
           tag: ${{ github.event_name }}
+          install: false
           working-directory: ${{ matrix.module }}/frontend
           build: npm run config:defaults:${{ matrix.module }}
           start: npm run start:parameterized
@@ -408,6 +413,7 @@ jobs:
         uses: cypress-io/github-action@bc982daf1fc26474fa0cf2c355d6c910616ce411 # v7.4.7
         with:
           tag: ${{ github.event_name }}
+          install: false
           working-directory: ${{ matrix.module }}/frontend
           build: npm run config:defaults:${{ matrix.module }}
           start: npm run start:parameterized
@@ -433,6 +439,7 @@ jobs:
         uses: cypress-io/github-action@bc982daf1fc26474fa0cf2c355d6c910616ce411 # v7.4.7
         with:
           tag: ${{ github.event_name }}
+          install: false
           working-directory: ${{ matrix.module }}/frontend
           build: npm run config:defaults:mempool
           start: npm run start:parameterized

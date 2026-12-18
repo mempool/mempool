@@ -14,6 +14,7 @@ import { StateService } from '@app/services/state.service';
 import { MiningService } from '@app/services/mining.service';
 import { StorageService } from '@app/services/storage.service';
 import { RelativeUrlPipe } from '@app/shared/pipes/relative-url/relative-url.pipe';
+import { isMobile } from '@app/shared/common.utils';
 
 @Component({
   selector: 'app-block-fees-subsidy-graph',
@@ -179,7 +180,7 @@ export class BlockFeesSubsidyGraphComponent implements OnInit {
         left: this.left,
       },
       tooltip: {
-        show: !this.isMobile(),
+        show: !isMobile(),
         trigger: 'axis',
         axisPointer: {
           type: 'line'
@@ -488,10 +489,6 @@ export class BlockFeesSubsidyGraphComponent implements OnInit {
     }
   }
 
-  isMobile() {
-    return (window.innerWidth <= 767.98);
-  }
-
   initSubsidies(): { [key: number]: number } {
     let blockReward = 50 * 100_000_000;
     const subsidies = {};
@@ -591,6 +588,12 @@ export class BlockFeesSubsidyGraphComponent implements OnInit {
     // @ts-ignore
     const prevBottom = this.chartOptions.grid.bottom;
     const now = new Date();
+    if (this.chartOptions.legend) {
+      const currentLegend = this.chartInstance.getOption().legend;
+      if (currentLegend?.[0]?.selected) {
+        (this.chartOptions.legend as any).selected = currentLegend[0].selected;
+      }
+    }
     // @ts-ignore
     this.chartOptions.grid.bottom = 40;
     this.chartOptions.backgroundColor = 'var(--active-bg)';
