@@ -326,7 +326,7 @@
                         </tr>
                         <tr>
                           <td i18n="transactions-list.previous-output-type">Previous output type</td>
-                          <td style="text-align: left;">{{ vin.prevout.scriptpubkey_type?.toUpperCase() }}</td>
+                          <td style="text-align: left;">{{ isUndefinedWitnessProgram(vin.prevout.scriptpubkey) ? 'WITNESS_UNKNOWN' : vin.prevout.scriptpubkey_type?.toUpperCase() }}</td>
                         </tr>
                     </ng-template>
                     </tbody>
@@ -530,7 +530,7 @@
                       </tr>
                       <tr *ngIf="vout.scriptpubkey_type">
                         <td i18n="transactions-list.vout.scriptpubkey-type">Type</td>
-                        <td style="text-align: left;">{{ vout.scriptpubkey_type.toUpperCase() }}</td>
+                        <td style="text-align: left;">{{ isUndefinedWitnessProgram(vout.scriptpubkey) ? 'WITNESS_UNKNOWN' : vout.scriptpubkey_type.toUpperCase() }}</td>
                       </tr>
                     </tbody>
                   </table>

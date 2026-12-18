@@ -56,6 +56,11 @@ export class AddressLabelsComponent implements OnChanges {
   }
 
   handleAddress() {
+    if (this.address.type === 'witness_unknown') {
+      this.label = $localize`:@@address-label.anyone-can-spend:Anyone-can-spend`;
+      this.tooltip = $localize`:@@address-label.anyone-can-spend-tooltip:Undefined SegWit witness version — anyone can spend this output`;
+      return;
+    }
     if (this.address?.scripts.size) {
       const script = this.address?.scripts.values().next().value;
       if (script.template?.label) {
@@ -68,6 +73,11 @@ export class AddressLabelsComponent implements OnChanges {
 
   handleVin() {
     const address = new AddressTypeInfo(this.network || 'mainnet', this.vin.prevout?.scriptpubkey_address, this.vin.prevout?.scriptpubkey_type as AddressType, [this.vin]);
+    if (address.type === 'witness_unknown') {
+      this.label = $localize`:@@address-label.anyone-can-spend:Anyone-can-spend`;
+      this.tooltip = $localize`:@@address-label.anyone-can-spend-tooltip:Undefined SegWit witness version — anyone can spend this output`;
+      return;
+    }
     if (address?.scripts.size) {
       const script = address?.scripts.values().next().value;
       if (script.template?.label) {
@@ -80,6 +90,11 @@ export class AddressLabelsComponent implements OnChanges {
 
   handleVout() {
     const address = new AddressTypeInfo(this.network || 'mainnet', this.vout.scriptpubkey_address, this.vout.scriptpubkey_type as AddressType, undefined, this.vout);
+    if (address.type === 'witness_unknown') {
+      this.label = $localize`:@@address-label.anyone-can-spend:Anyone-can-spend`;
+      this.tooltip = $localize`:@@address-label.anyone-can-spend-tooltip:Undefined SegWit witness version — anyone can spend this output`;
+      return;
+    }
     if (address?.scripts.size) {
       const script = address?.scripts.values().next().value;
       if (script.template?.label) {

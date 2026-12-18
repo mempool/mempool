@@ -28,3 +28,5 @@
 <span *ngIf="isRbfTransaction; else rbfDisabled" class="badge bg-success" i18n-ngbTooltip="RBF tooltip" ngbTooltip="This transaction supports Replace-By-Fee (RBF) allowing fee bumping" placement="bottom" i18n="tx-features.tag.rbf|RBF">RBF</span>
 <ng-template #rbfDisabled><span class="badge bg-danger me-1" i18n-ngbTooltip="RBF disabled tooltip" ngbTooltip="This transaction does NOT support Replace-By-Fee (RBF) and cannot be fee bumped using this method" placement="bottom"><del i18n="tx-features.tag.rbf|RBF">RBF</del></span></ng-template>
 </ng-template>
+
+<span *ngIf="hasUndefinedWitnessOutput" class="badge bg-danger ms-1" i18n-ngbTooltip="Undefined witness tooltip" ngbTooltip="This transaction pays to an undefined SegWit witness version which anyone can spend" placement="bottom" i18n="tx-features.tag.anyone-can-spend|Anyone-can-spend">Anyone-can-spend</span>
