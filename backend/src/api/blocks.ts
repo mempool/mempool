@@ -38,7 +38,7 @@ import { calculateGoodBlockCpfp } from './cpfp';
 import blockProcessor, { BlockProcessingResult, detectTemplateAlgorithm, saveCpfpDataToCpfpSummary } from './block-processor';
 import mempool from './mempool';
 import CpfpRepository from '../repositories/CpfpRepository';
-import { parseDATUMTemplateCreator, parseDMNDTemplateCreator } from '../utils/bitcoin-script';
+import { isSv2Coinbase, parseDATUMTemplateCreator, parseDMNDTemplateCreator } from '../utils/bitcoin-script';
 import database from '../database';
 import { getBlockFirstSeenFromLogs, getOldestLogTimestampFromLogs, scanLogsForBlocksFirstSeen } from '../utils/file-read';
 import FlagValueRepository, { DataPerFlag, INDEXING_PRESETS, TARGET_FLAG_VALUES_VERSION } from '../repositories/FlagValueRepository';
@@ -390,6 +390,7 @@ class Blocks {
       }
 
       extras.coinbaseBip54 = Common.isBip54Coinbase(block, transactions[0]);
+      extras.sv2 = isSv2Coinbase(extras.coinbaseRaw);
     }
 
     blk.extras = <BlockExtension>extras;
