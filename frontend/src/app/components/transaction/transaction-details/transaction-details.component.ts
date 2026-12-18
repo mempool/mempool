@@ -9,6 +9,7 @@ import { MiningStats } from '@app/services/mining.service';
 import { Filter, TransactionFlags } from '@app/shared/filters.utils';
 import { StateService } from '@app/services/state.service';
 import { CacheService } from '@app/services/cache.service';
+import { ScriptTemplates, extractInputWitnessScriptHex, extractLastPushHex, postQuantumScheme } from '@app/shared/script.utils';
 
 @Component({
   selector: 'app-transaction-details',
@@ -50,6 +51,7 @@ export class TransactionDetailsComponent implements OnChanges {
 
   acceleratorSavingsSats = 0;
   officialMempoolSpace: boolean;
+  postQuantumReason: string;
 
   constructor(
     private stateService: StateService,
@@ -60,6 +62,9 @@ export class TransactionDetailsComponent implements OnChanges {
   }
 
   ngOnChanges(changes: SimpleChanges): void {
+    if (changes.tx || changes.filters) {
+      this.postQuantumReason = this.filters?.some(f => f.key === 'post_quantum') ? this.getPostQuantumReason(this.tx) : undefined;
+    }
     if (!changes.tx) {
       return;
     }
@@ -123,5 +128,26 @@ export class TransactionDetailsComponent implements OnChanges {
       chunkFeerate: chunk?.feerate ?? 0,
       otherChunks: Math.max(0, (cluster?.chunks.length ?? 0) - 1),
     };
+  }
+
+  getPostQuantumReason(tx: Transaction): string | undefined {
+    for (const vin of tx?.vin || []) {
+      const prevType = vin.prevout?.scriptpubkey_type;
+      const bareScheme = prevType !== 'op_return' ? postQuantumScheme(vin.prevout?.scriptpubkey) : undefined;
+      const witnessScheme = bareScheme ? undefined : postQuantumScheme(extractInputWitnessScriptHex(vin));
+      const scheme = bareScheme || witnessScheme || (prevType === 'p2sh' && !vin.witness?.length ? postQuantumScheme(extractLastPushHex(vin.scriptsig)) : undefined);
+      if (scheme) {
+        const reason = $localize`:@@transaction.post-quantum-reason.spend:Spends a ${ScriptTemplates[scheme]().label}:scheme: lock.`;
+        const segwit = witnessScheme && (prevType === 'v0_p2wsh' || prevType === 'p2sh');
+        return segwit ? `${reason} ${$localize`:@@transaction.post-quantum-reason.segwit:SegWit locks are only recognized once they are spent.`}` : reason;
+      }
+    }
+    for (const vout of tx?.vout || []) {
+      const scheme = vout.scriptpubkey_type !== 'op_return' ? postQuantumScheme(vout.scriptpubkey) : undefined;
+      if (scheme) {
+        return $localize`:@@transaction.post-quantum-reason.create:Creates a ${ScriptTemplates[scheme]().label}:scheme: lock.`;
+      }
+    }
+    return undefined;
   }
 }
