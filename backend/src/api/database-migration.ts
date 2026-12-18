@@ -8,7 +8,7 @@ import { INDEXING_PRESETS } from '../repositories/FlagValueRepository';
 import { RowDataPacket } from 'mysql2';
 
 class DatabaseMigration {
-  private static currentVersion = 116;
+  private static currentVersion = 117;
   private queryTimeout = 3600_000;
   private statisticsAddedIndexed = false;
   private uniqueLogs: string[] = [];
@@ -1297,6 +1297,27 @@ class DatabaseMigration {
         }
       }
       await this.updateToSchemaVersion(116);
+    }
+
+    if (databaseSchemaVersion < 117) {
+      // DDL is mainnet only, the version bump is not: other networks would otherwise sit
+      // below currentVersion and re-run migration initialization on every startup.
+      if (config.MEMPOOL.NETWORK === 'mainnet') {
+        // Issue #6639. Split from the index below to keep the column add on
+        // ALGORITHM=INSTANT; combining them rebuilds the whole blocks table.
+        await this.$executeQuery(`
+          ALTER TABLE blocks
+            ADD min_fee_rate DOUBLE UNSIGNED NULL DEFAULT NULL,
+            ADD min_fee_rate_version TINYINT UNSIGNED NOT NULL DEFAULT 0
+        `);
+        // blockTimestamp leads: the aggregation has to see every block in a day, computed
+        // or not, so a version-first index would leave that range scan unseekable.
+        await this.$executeQuery(`
+          ALTER TABLE blocks
+            ADD INDEX min_fee_rate_series (blockTimestamp, stale, min_fee_rate_version, min_fee_rate, height)
+        `);
+      }
+      await this.updateToSchemaVersion(117);
     }
   }
 
