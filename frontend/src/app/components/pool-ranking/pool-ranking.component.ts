@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, Input, NgZone, OnInit, HostBinding } from '@angular/core';
 import { UntypedFormBuilder, UntypedFormGroup } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
-import { EChartsOption, PieSeriesOption } from '@app/graphs/echarts';
+import { EChartsOption, PieSeriesOption, echarts } from '@app/graphs/echarts';
 import { merge, Observable } from 'rxjs';
 import { map, shareReplay, startWith, switchMap, tap } from 'rxjs/operators';
 import { SeoService } from '@app/services/seo.service';
@@ -166,11 +166,11 @@ export class PoolRankingComponent implements OnInit {
               let hashrate = pool.lastEstimatedHashrate;
               if ('3d' === this.miningWindowPreference) { hashrate = pool.lastEstimatedHashrate3d; }
               if ('1w' === this.miningWindowPreference) { hashrate = pool.lastEstimatedHashrate1w; }
-              return `<b style="color: white">${pool.name} (${pool.share}%)</b><br>` +
+              return `<b style="color: white">${echarts.format.encodeHTML(pool.name)} (${pool.share}%)</b><br>` +
                 hashrate.toFixed(2) + ' ' + miningStats.miningUnits.hashrateUnit +
                 `<br>` + $localize`${ i }:INTERPOLATION: blocks`;
             } else {
-              return `<b style="color: white">${pool.name} (${pool.share}%)</b><br>` +
+              return `<b style="color: white">${echarts.format.encodeHTML(pool.name)} (${pool.share}%)</b><br>` +
                 $localize`${ i }:INTERPOLATION: blocks`;
             }
           }

@@ -22,6 +22,11 @@ const routes: Routes = [
         component: AddressPreviewComponent
       },
       {
+        path: 'scripthash/:id',
+        children: [],
+        component: AddressPreviewComponent
+      },
+      {
         path: 'wallet/:wallet',
         children: [],
         component: WalletPreviewComponent
