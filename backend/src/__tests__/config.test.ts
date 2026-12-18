@@ -71,7 +71,7 @@ describe('Mempool Backend Config', () => {
         REQUEST_TIMEOUT: 10000,
         FALLBACK_TIMEOUT: 5000,
         FALLBACK: [],
-        MAX_BEHIND_TIP: 2,
+        MAX_BEHIND_TIP: null,
        });
 
       expect(config.CORE_RPC).toStrictEqual({

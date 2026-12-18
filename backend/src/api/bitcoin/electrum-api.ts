@@ -88,15 +88,9 @@ class BitcoindElectrsApi extends BitcoinApi implements AbstractBitcoinApi {
 
       const transactions: IEsploraApi.Transaction[] = [];
       const history = await this.$getScriptHashHistory(addressInfo.scriptPubKey);
-      history.sort((a, b) => (b.height || 9999999) - (a.height || 9999999));
+      this.sortHistory(history);
 
-      let startingIndex = 0;
-      if (lastSeenTxId) {
-        const pos = history.findIndex((historicalTx) => historicalTx.tx_hash === lastSeenTxId);
-        if (pos) {
-          startingIndex = pos + 1;
-        }
-      }
+      const startingIndex = history.findIndex((historicalTx) => historicalTx.tx_hash === lastSeenTxId) + 1;
       const endIndex = Math.min(startingIndex + 10, history.length);
 
       for (let i = startingIndex; i < endIndex; i++) {
@@ -171,15 +165,9 @@ class BitcoindElectrsApi extends BitcoinApi implements AbstractBitcoinApi {
       if (!history) {
         throw new Error('failed to get scripthash history');
       }
-      history.sort((a, b) => (b.height || 9999999) - (a.height || 9999999));
+      this.sortHistory(history);
 
-      let startingIndex = 0;
-      if (lastSeenTxId) {
-        const pos = history.findIndex((historicalTx) => historicalTx.tx_hash === lastSeenTxId);
-        if (pos) {
-          startingIndex = pos + 1;
-        }
-      }
+      const startingIndex = history.findIndex((historicalTx) => historicalTx.tx_hash === lastSeenTxId) + 1;
       const endIndex = Math.min(startingIndex + 10, history.length);
 
       for (let i = startingIndex; i < endIndex; i++) {
@@ -254,6 +242,10 @@ class BitcoindElectrsApi extends BitcoinApi implements AbstractBitcoinApi {
         memoryCache.set('Scripthash_getHistory', scriptHash, history, 2);
         return history;
       });
+  }
+
+  private sortHistory(history: IElectrumApi.ScriptHashHistory[]): void {
+    history.sort((a, b) => (b.height > 0 ? b.height : Number.MAX_SAFE_INTEGER) - (a.height > 0 ? a.height : Number.MAX_SAFE_INTEGER));
   }
 
   private sha256Script(scriptPubKey: string): string {
