@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, EventEmitter, Input, Output, SimpleChanges } from '@angular/core';
-import { SigInfo, SighashLabels } from '@app/shared/transaction.utils';
+import { getSigLabel, SigInfo, SighashLabels } from '@app/shared/transaction.utils';
 import { detectTimelockTooltips } from '@app/shared/script.utils';
 
 @Component({
@@ -12,6 +12,7 @@ import { detectTimelockTooltips } from '@app/shared/script.utils';
 export class AsmComponent {
   @Input() asm: string;
   @Input() crop: number = 0;
+  @Input() markers: Record<number, string> | null = null;
   @Input() annotations: {
     signatures: Record<string, { sig: SigInfo, vindex: number }>,
     selectedSig: SigInfo | null,
@@ -26,6 +27,7 @@ export class AsmComponent {
 
   instructions: { instruction: string, args: string[], timelockTooltip?: string }[] = [];
   sighashLabels: Record<number, string> = SighashLabels;
+  getSigLabel = getSigLabel;
 
   ngOnInit(): void {
     this.parseASM();
