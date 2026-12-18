@@ -12,6 +12,10 @@ function isAddressOutput(output: Vout | null | undefined, address: string): bool
   if (!output) {
     return false;
   }
+  // script hash pages pass the full script
+  if (output.scriptpubkey === address) {
+    return true;
+  }
   switch (address.length) {
     case 130: return output.scriptpubkey === '41' + address + 'ac';
     case 66: return output.scriptpubkey === '21' + address + 'ac';

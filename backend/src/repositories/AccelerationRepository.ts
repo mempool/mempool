@@ -157,8 +157,8 @@ class AccelerationRepository {
     try {
       const [rows] = await DB.query(query, params) as RowDataPacket[][];
       return {
-        cost: rows[0]?.total_cost || 0,
-        count: rows[0]?.count || 0,
+        cost: Number(rows[0]?.total_cost) || 0,
+        count: Number(rows[0]?.count) || 0,
       };
     } catch (e) {
       logger.err(`Cannot query acceleration totals. Reason: ` + (e instanceof Error ? e.message : e));
