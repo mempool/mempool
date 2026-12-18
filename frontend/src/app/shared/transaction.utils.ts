@@ -2267,7 +2267,7 @@ function bech32Decode(address: string): { prefix: string, words: number[], encod
   return { prefix, words: words.slice(0, -6), encoding };
 }
 
-function bech32ToSpk(address: string, network: string): string | null {
+export function bech32ToSpk(address: string, network: string): string | null {
   const expectedHrp = ['testnet', 'testnet4', 'signet'].includes(network) ? 'tb' : 'bc';
   try {
     const decoded = bech32Decode(address);

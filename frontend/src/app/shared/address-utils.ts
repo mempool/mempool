@@ -2,7 +2,7 @@ import '@angular/localize/init';
 import { extractInputWitnessScriptHex, extractLastPushHex, postQuantumScheme, ScriptInfo } from '@app/shared/script.utils';
 import { Vin, Vout } from '@interfaces/electrs.interface';
 import { BECH32_CHARS_LW, BASE58_CHARS, HEX_CHARS } from '@app/shared/regex.utils';
-import { parseTaproot } from './transaction.utils';
+import { bech32ToSpk, parseTaproot } from './transaction.utils';
 
 export type AddressType = 'fee'
   | 'empty'
@@ -17,6 +17,7 @@ export type AddressType = 'fee'
   | 'v0_p2wpkh'
   | 'v0_p2wsh'
   | 'v1_p2tr'
+  | 'witness_unknown'
   | 'confidential'
   | 'anchor'
   | 'nonstandard'
@@ -86,6 +87,27 @@ const p2wshRegex = RegExp('^q' + BECH32_CHARS_LW + '{58}$');
 const p2trRegex = RegExp('^p' + BECH32_CHARS_LW + '{58}$');
 const pubkeyRegex = RegExp('^' + `(04${HEX_CHARS}{128})|(0[23]${HEX_CHARS}{64})$`);
 
+export function isUndefinedWitnessProgram(scriptpubkey?: string): boolean {
+  if (!scriptpubkey || scriptpubkey.length < 8 || scriptpubkey.length > 84 || scriptpubkey.length % 2 !== 0) {
+    return false;
+  }
+  if (scriptpubkey === '51024e73') {
+    return false;
+  }
+  const versionOp = parseInt(scriptpubkey.slice(0, 2), 16);
+  if (versionOp < 0x51 || versionOp > 0x60) {
+    return false;
+  }
+  const pushLen = parseInt(scriptpubkey.slice(2, 4), 16);
+  if (pushLen < 2 || pushLen > 40 || scriptpubkey.length !== (2 + pushLen) * 2) {
+    return false;
+  }
+  if (versionOp === 0x51 && pushLen === 32) {
+    return false;
+  }
+  return true;
+}
+
 export function detectAddressType(address: string, network: string): AddressType {
   network = network || 'mainnet';
   // normal address types
@@ -102,6 +124,14 @@ export function detectAddressType(address: string, network: string): AddressType
       return 'v0_p2wsh';
     } else if (p2trRegex.test(suffix)) {
       return 'v1_p2tr';
+    } else {
+      const spk = bech32ToSpk(address, network);
+      if (spk === '51024e73') {
+        return 'anchor';
+      }
+      if (isUndefinedWitnessProgram(spk)) {
+        return 'witness_unknown';
+      }
     }
   }
 
@@ -216,6 +246,8 @@ export class AddressTypeInfo {
       for (const v of vin) {
         if (v.prevout?.scriptpubkey === '51024e73') {
           this.type = 'anchor';
+        } else if (isUndefinedWitnessProgram(v.prevout?.scriptpubkey)) {
+          this.type = 'witness_unknown';
         } else if (v.prevout?.scriptpubkey_type !== 'op_return' && postQuantumScheme(v.prevout?.scriptpubkey)) {
           this.processScript(new ScriptInfo('scriptpubkey', v.prevout.scriptpubkey, v.prevout.scriptpubkey_asm));
         }
@@ -232,6 +264,8 @@ export class AddressTypeInfo {
     } else if (this.type === 'unknown' || this.type === 'nonstandard') {
       if (output.scriptpubkey === '51024e73') {
         this.type = 'anchor';
+      } else if (isUndefinedWitnessProgram(output.scriptpubkey)) {
+        this.type = 'witness_unknown';
       } else if (output.scriptpubkey_type !== 'op_return' && postQuantumScheme(output.scriptpubkey)) {
         this.processScript(new ScriptInfo('scriptpubkey', output.scriptpubkey, output.scriptpubkey_asm));
       }

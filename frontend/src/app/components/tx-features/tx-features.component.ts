@@ -1,5 +1,6 @@
 import { Component, ChangeDetectionStrategy, OnChanges, Input } from '@angular/core';
 import { calcSegwitFeeGains, isFeatureActive } from '@app/bitcoin.utils';
+import { isUndefinedWitnessProgram } from '@app/shared/address-utils';
 import { Transaction } from '@interfaces/electrs.interface';
 import { StateService } from '@app/services/state.service';
 
@@ -22,6 +23,7 @@ export class TxFeaturesComponent implements OnChanges {
   };
   isRbfTransaction: boolean;
   isTaproot: boolean;
+  hasUndefinedWitnessOutput: boolean;
 
   segwitEnabled: boolean;
   rbfEnabled: boolean;
@@ -41,5 +43,6 @@ export class TxFeaturesComponent implements OnChanges {
     this.segwitGains = calcSegwitFeeGains(this.tx);
     this.isRbfTransaction = this.tx.vin.some((v) => v.sequence < 0xfffffffe);
     this.isTaproot = this.tx.vin.some((v) => v.prevout && v.prevout.scriptpubkey_type === 'v1_p2tr');
+    this.hasUndefinedWitnessOutput = this.tx.vout.some((v) => isUndefinedWitnessProgram(v.scriptpubkey));
   }
 }
