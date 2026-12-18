@@ -78,6 +78,8 @@ describe('isSv2Coinbase', () => {
   test('reads the tag after a height push of any length', () => {
     // height 300 is a 2-byte push
     expect(isSv2Coinbase('022c01' + coinbaseWithPushes('Sv2/pool/miner/').slice(HEIGHT_PUSH.length))).toBe(true);
+    // heights 1 to 16 are a single OP_1 to OP_16 opcode with no data bytes
+    expect(isSv2Coinbase('5b' + coinbaseWithPushes('Sv2/pool/miner/').slice(HEIGHT_PUSH.length))).toBe(true);
   });
 
   test('reads a tag pushed with OP_PUSHDATA1', () => {

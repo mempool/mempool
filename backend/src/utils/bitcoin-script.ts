@@ -552,7 +552,8 @@ export function isSv2Coinbase(coinbaseRaw: string): boolean {
   }
   const bytes = Buffer.from(coinbaseRaw, 'hex');
   // read only the tag's own bytes, so a later push or the extranonce can't supply its separators
-  let start = 1 + bytes[0] + 1;
+  const heightLength = bytes[0] >= opcodes.OP_1 && bytes[0] <= opcodes.OP_16 ? 0 : bytes[0];
+  let start = 1 + heightLength + 1;
   let end: number;
   const lead = bytes[start - 1];
   if (lead === 0x00) {
