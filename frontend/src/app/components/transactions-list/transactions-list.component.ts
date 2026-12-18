@@ -1,4 +1,4 @@
-import { Component, OnInit, Input, ChangeDetectionStrategy, OnChanges, Output, EventEmitter, ChangeDetectorRef, OnDestroy, TemplateRef } from '@angular/core';
+import { Component, OnInit, Input, ChangeDetectionStrategy, OnChanges, Output, EventEmitter, ChangeDetectorRef, OnDestroy, TemplateRef, ViewChildren, QueryList, ElementRef, AfterViewInit } from '@angular/core';
 import { StateService, SignaturesMode } from '@app/services/state.service';
 import { CacheService } from '@app/services/cache.service';
 import { Observable, ReplaySubject, BehaviorSubject, merge, Subscription, of, forkJoin } from 'rxjs';
@@ -20,6 +20,16 @@ import { getSigLabel, processInputSignatures, Sighash, SigInfo, SighashLabels, p
 import { ActivatedRoute } from '@angular/router';
 import { SighashFlag } from '@app/shared/transaction.utils';
 import { extractInputWitnessScriptHex, extractLastPushHex, postQuantumLockMarkers, postQuantumScheme, postQuantumUnlockMarkers, pqsbParameters, pqsbWitnessUnlockMarkers, scriptHash } from '@app/shared/script.utils';
+import { isDebuggable, PreviewChip, scriptPreview } from '@app/shared/script-vm';
+
+const MAX_PREVIEW_CHIPS = 32;
+
+interface FittedScriptPreview {
+  chips: PreviewChip[];
+  total: number;
+  visible: PreviewChip[];
+  more: string | null;
+}
 
 @Component({
   selector: 'app-transactions-list',
@@ -28,7 +38,7 @@ import { extractInputWitnessScriptHex, extractLastPushHex, postQuantumLockMarker
   standalone: false,
   changeDetection: ChangeDetectionStrategy.OnPush
 })
-export class TransactionsListComponent implements OnInit, OnChanges, OnDestroy {
+export class TransactionsListComponent implements OnInit, OnChanges, AfterViewInit, OnDestroy {
   network = '';
   nativeAssetId = this.stateService.network === 'liquidtestnet' ? environment.nativeTestAssetId : environment.nativeAssetId;
   isLiquid = this.stateService.network === 'liquid' || this.stateService.network === 'liquidtestnet';
@@ -51,8 +61,18 @@ export class TransactionsListComponent implements OnInit, OnChanges, OnDestroy {
   @Input() txPreview = false;
   @Input() forceSignaturesMode: SignaturesMode = null;
 
-  @Output() loadMore = new EventEmitter();
+  @Input() debuggable = false;
+  @Input() debugIndex: number | null = null;
 
+  @Output() loadMore = new EventEmitter();
+  @Output() debugInput = new EventEmitter<number>();
+
+  @ViewChildren('debugLink') debugLinks: QueryList<ElementRef<HTMLAnchorElement>>;
+  @ViewChildren('scriptChips') scriptChips: QueryList<ElementRef<HTMLElement>>;
+  private scriptPreviews = new WeakMap<Vin, FittedScriptPreview>();
+  private scriptChipsObserver: ResizeObserver | null = null;
+  private scriptChipsSubscription: Subscription;
+  private measureCtx: CanvasRenderingContext2D | null = null;
   latestBlock$: Observable<BlockExtended>;
   outspendsSubscription: Subscription;
   currencyChangeSubscription: Subscription;
@@ -227,7 +247,7 @@ export class TransactionsListComponent implements OnInit, OnChanges, OnDestroy {
     if (changes.inputIndex || changes.outputIndex || changes.rowLimit) {
       this.inputRowLimit = Math.max(this.rowLimit, (this.inputIndex || 0) + 3);
       this.outputRowLimit = Math.max(this.rowLimit, (this.outputIndex || 0) + 3);
-      if ((this.inputIndex || this.outputIndex) && !changes.transactions) {
+      if ((this.inputIndex || this.outputIndex) && !changes.transactions && !this.transactions?.[0]?._debuggable?.[this.debugIndex]) {
         setTimeout(() => {
           const assetBoxElements = document.getElementsByClassName('assetBox');
           if (assetBoxElements && assetBoxElements[0]) {
@@ -345,6 +365,7 @@ export class TransactionsListComponent implements OnInit, OnChanges, OnDestroy {
             }
           }
         }
+        this.markDebuggableInputs(tx);
 
         tx.largeInput = tx.largeInput || tx.vin.some(vin => (vin?.prevout?.value > 1000000000));
         tx.largeOutput = tx.vout.some(vout => (vout?.value > 1000000000));
@@ -365,6 +386,12 @@ export class TransactionsListComponent implements OnInit, OnChanges, OnDestroy {
           this.refreshChannels$.next(txIds);
         }
       }
+    }
+  }
+
+  private markDebuggableInputs(tx: Transaction): void {
+    if (this.debuggable && !this.isLiquid) {
+      tx._debuggable = tx.vin.map(vin => isDebuggable(vin));
     }
   }
 
@@ -560,6 +587,7 @@ export class TransactionsListComponent implements OnInit, OnChanges, OnDestroy {
           for (const [index, vin] of temp.entries()) {
             newTx.vin[index].isInscription = vin.isInscription;
           }
+          this.markDebuggableInputs(tx);
           this.loadLiquidAssetData();
           this.ref.markForCheck();
         });
@@ -599,6 +627,98 @@ export class TransactionsListComponent implements OnInit, OnChanges, OnDestroy {
       limit = tx.vout.length;
     }
     return limit;
+  }
+
+  ngAfterViewInit(): void {
+    if (typeof ResizeObserver === 'undefined') {
+      return;
+    }
+    this.measureCtx = document.createElement('canvas').getContext('2d');
+    this.scriptChipsObserver = new ResizeObserver(entries => {
+      for (const entry of entries) {
+        this.fitScriptPreview(entry.target as HTMLElement);
+      }
+      this.ref.detectChanges();
+    });
+    this.observeScriptChips();
+    this.scriptChipsSubscription = this.scriptChips.changes.subscribe(() => this.observeScriptChips());
+  }
+
+  private observeScriptChips(): void {
+    this.scriptChipsObserver.disconnect();
+    this.scriptChips.forEach(chips => this.scriptChipsObserver.observe(chips.nativeElement));
+  }
+
+  scriptPreview(vin: Vin): FittedScriptPreview {
+    let fitted = this.scriptPreviews.get(vin);
+    if (!fitted) {
+      const preview = scriptPreview(vin, MAX_PREVIEW_CHIPS);
+      const type = vin.prevout?.scriptpubkey_type?.toUpperCase() ?? '';
+      const chips = preview?.chips ?? [{ name: type, category: 'push', unlocking: true, startsLocking: false }];
+      fitted = { chips, total: preview?.total ?? chips.length, visible: [], more: null };
+      this.scriptPreviews.set(vin, fitted);
+    }
+    return fitted;
+  }
+
+  // Fills the preview of the input el belongs to with the chips that fit el's width in the lines its CSS allows,
+  // the last one being an "N More" chip when ops are left out. el: a .script-chips element
+  private fitScriptPreview(el: HTMLElement): void {
+    const vin = this.transactions[Number(el.dataset.tx)]?.vin[Number(el.dataset.vin)];
+    const room = el.clientWidth;
+    if (!vin || !room) {
+      return;
+    }
+    const preview = this.scriptPreview(vin);
+    const style = getComputedStyle(el);
+    const padding = 2 * parseFloat(style.getPropertyValue('--chip-padding'));
+    const gap = parseFloat(style.getPropertyValue('--chip-gap'));
+    const divider = parseFloat(style.getPropertyValue('--divider-space'));
+    const maxLines = Number(style.getPropertyValue('--max-lines'));
+    this.measureCtx.font = style.font;
+    const widths = preview.chips.map(chip => this.textWidth(chip.name) + padding + (chip.startsLocking ? divider : 0));
+    let shown = preview.chips.length;
+    let more = preview.total - shown;
+    while (shown > 0 && this.chipLines(more ? [...widths.slice(0, shown), this.textWidth(this.moreText(more)) + padding] : widths, room, gap) > maxLines) {
+      shown--;
+      more++;
+    }
+    preview.visible = preview.chips.slice(0, shown);
+    preview.more = more ? this.moreText(more) : null;
+  }
+
+  private chipLines(widths: number[], room: number, gap: number): number {
+    let lines = 1;
+    let used = 0;
+    for (const width of widths) {
+      if (used && used + gap + width > room) {
+        lines++;
+        used = width;
+      } else {
+        used += (used ? gap : 0) + width;
+      }
+    }
+    return lines;
+  }
+
+  private textWidth(text: string): number {
+    return Math.ceil(this.measureCtx.measureText(text).width);
+  }
+
+  private moreText(count: number): string {
+    return $localize`:@@transactions-list.script-preview-more:${count}:count: More`;
+  }
+
+  selectDebugInput(vinIndex: number): boolean {
+    this.debugInput.emit(vinIndex);
+    return false;
+  }
+
+  showDebuggedInput(): void {
+    const link = this.debugLinks.find(debugLink => debugLink.nativeElement.dataset.vin === String(this.debugIndex))?.nativeElement;
+    link?.focus({ preventScroll: true });
+    const target = link ?? document.getElementsByClassName('assetBox')[0]; // with the details closed there is only the input's row
+    target?.scrollIntoView({ block: 'center' });
   }
 
   toggleShowFullScript(vinIndex: number): void {
@@ -725,5 +845,7 @@ export class TransactionsListComponent implements OnInit, OnChanges, OnDestroy {
     this.networkSubscription.unsubscribe();
     this.signaturesSubscription.unsubscribe();
     this.queryParamsSubscription?.unsubscribe();
+    this.scriptChipsSubscription?.unsubscribe();
+    this.scriptChipsObserver?.disconnect();
   }
 }

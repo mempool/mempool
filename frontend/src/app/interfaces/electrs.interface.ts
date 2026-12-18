@@ -31,6 +31,7 @@ export interface Transaction {
   _deduced?: boolean;
   _outspends?: Outspend[];
   _channels?: TransactionChannels;
+  _debuggable?: boolean[];
   price?: Price;
   sigops?: number;
   flags?: bigint;
