@@ -590,7 +590,7 @@ class RbfCache {
       const txs: IEsploraApi.Transaction[] = [];
       for (const txid of txids) {
         try {
-          const tx = await bitcoinApi.$getRawTransaction(txid, true, false);
+          const tx = await bitcoinApi.$getRawTransaction(txid);
           txs.push(tx);
         } catch (err) {
           // some 404s are expected, so continue quietly

@@ -86,6 +86,36 @@ describe('BitcoindElectrsApi scripthash byte order', () => {
     progressSpy.mockRestore();
   });
 
+  test('transaction history lists unconfirmed transactions first', async () => {
+    mockElectrumClient.blockchainScripthash_getHistory.mockResolvedValue([
+      { tx_hash: 'old', height: 100 },
+      { tx_hash: 'new', height: 200 },
+      { tx_hash: 'unconfirmed', height: 0 },
+      { tx_hash: 'unconfirmed-child', height: -1 },
+    ]);
+    bitcoindClient.validateAddress.mockResolvedValue({ isvalid: true, scriptPubKey: '0014751e76e8199196d454941c45d1b3a323f1433bd6' });
+    jest.spyOn(api, '$getRawTransaction').mockImplementation(async (txid) => ({ txid }) as any);
+
+    const expected = ['unconfirmed', 'unconfirmed-child', 'new', 'old'];
+    expect((await api.$getScriptHashTransactions(bigEndianHash)).map(tx => tx.txid)).toEqual(expected);
+    expect((await api.$getAddressTransactions('address', '')).map(tx => tx.txid)).toEqual(expected);
+  });
+
+  test('transaction history continues after the last seen transaction', async () => {
+    mockElectrumClient.blockchainScripthash_getHistory.mockResolvedValue([
+      { tx_hash: 'third', height: 100 },
+      { tx_hash: 'second', height: 200 },
+      { tx_hash: 'first', height: 300 },
+    ]);
+    bitcoindClient.validateAddress.mockResolvedValue({ isvalid: true, scriptPubKey: '0014751e76e8199196d454941c45d1b3a323f1433bd6' });
+    jest.spyOn(api, '$getRawTransaction').mockImplementation(async (txid) => ({ txid }) as any);
+
+    for (const [lastSeen, expected] of [['first', ['second', 'third']], ['second', ['third']], ['unknown', ['first', 'second', 'third']]] as [string, string[]][]) {
+      expect((await api.$getScriptHashTransactions(bigEndianHash, lastSeen)).map(tx => tx.txid)).toEqual(expected);
+      expect((await api.$getAddressTransactions('address', lastSeen)).map(tx => tx.txid)).toEqual(expected);
+    }
+  });
+
   test('$getScriptHashUtxos and $getAddressUtxos query Electrum in little-endian', async () => {
     mockElectrumClient.blockchainScripthash_listunspent.mockResolvedValue([]);
 
