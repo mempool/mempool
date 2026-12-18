@@ -93,5 +93,20 @@ describe('Database Migration Integration Tests', () => {
     expect(columnNames).toContain('name');
     expect(columnNames).toContain('slug');
   });
+
+  test('flag_values table should have version column', async () => {
+    const [columns] = await DB.query<any>(
+      `SELECT COLUMN_NAME
+       FROM information_schema.COLUMNS
+       WHERE TABLE_SCHEMA = 'mempool_test'
+       AND TABLE_NAME = 'flag_values'`
+    );
+
+    const columnNames = columns.map((col: any) => col.COLUMN_NAME);
+    expect(columnNames).toContain('bucket_size');
+    expect(columnNames).toContain('start_height');
+    expect(columnNames).toContain('flag_value');
+    expect(columnNames).toContain('version');
+  });
 });
 

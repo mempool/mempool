@@ -23,6 +23,9 @@
 	&.sighash-131 {
 		--sigColor: var(--pink);
 	}
+	&.sig-puzzle {
+		--sigColor: var(--info);
+	}
 	&.sig-no-lock {
 		--sigColor: var(--red);
 	}
@@ -60,4 +63,11 @@
 .timelock {
 	margin-left: 4px;
 	margin-right: -4px;
+}
+
+.marker {
+	display: block;
+	color: var(--transparent-fg);
+	user-select: none;
+	word-break: normal;
 }

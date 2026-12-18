@@ -61,38 +61,6 @@ class AccelerationRepository {
     }
   }
 
-  /** @asyncSafe */
-  public async $getAccelerationInfoForTxid(txid: string): Promise<PublicAcceleration | null> {
-    try {
-      const [rows] = await DB.query(`
-        SELECT *, UNIX_TIMESTAMP(requested) as requested_timestamp, UNIX_TIMESTAMP(added) as block_timestamp FROM accelerations
-        JOIN pools on pools.unique_id = accelerations.pool
-        WHERE txid = ?
-      `, [txid]) as RowDataPacket[][];
-      if (rows?.length) {
-        const row = rows[0];
-        return {
-          txid: row.txid,
-          height: row.height,
-          added: row.requested_timestamp || row.block_timestamp,
-          pool: {
-            id: row.id,
-            slug: row.slug,
-            name: row.name,
-          },
-          effective_vsize: row.effective_vsize,
-          effective_fee: row.effective_fee,
-          boost_rate: row.boost_rate,
-          boost_cost: row.boost_cost,
-        };
-      }
-    } catch (e: any) {
-      logger.err(`Cannot get acceleration info for txid ${txid}. Reason: ` + (e instanceof Error ? e.message : e));
-      return null;
-    }
-    return null;
-  }
-
   public async $getAccelerationInfo(poolSlug: string | null = null, height: number | null = null, interval: string | null = null): Promise<PublicAcceleration[]> {
     if (!interval || !['24h', '3d', '1w', '1m'].includes(interval)) {
       interval = '1m';
@@ -189,8 +157,8 @@ class AccelerationRepository {
     try {
       const [rows] = await DB.query(query, params) as RowDataPacket[][];
       return {
-        cost: rows[0]?.total_cost || 0,
-        count: rows[0]?.count || 0,
+        cost: Number(rows[0]?.total_cost) || 0,
+        count: Number(rows[0]?.count) || 0,
       };
     } catch (e) {
       logger.err(`Cannot query acceleration totals. Reason: ` + (e instanceof Error ? e.message : e));

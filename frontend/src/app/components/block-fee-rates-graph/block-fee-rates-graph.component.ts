@@ -13,6 +13,7 @@ import { selectPowerOfTen } from '@app/bitcoin.utils';
 import { RelativeUrlPipe } from '@app/shared/pipes/relative-url/relative-url.pipe';
 import { StateService } from '@app/services/state.service';
 import { ActivatedRoute, Router } from '@angular/router';
+import { isMobile } from '@app/shared/common.utils';
 
 @Component({
   selector: 'app-block-fee-rates-graph',
@@ -255,10 +256,10 @@ export class BlockFeeRatesGraphComponent implements OnInit {
         right: this.right,
         left: this.left,
         bottom: this.widget ? 30 : 80,
-        top: this.widget ? 20 : (this.isMobile() ? 10 : 50),
+        top: this.widget ? 20 : (isMobile() ? 10 : 50),
       },
       tooltip: {
-        show: !this.isMobile(),
+        show: !isMobile(),
         trigger: 'axis',
         axisPointer: {
           type: 'line',
@@ -410,14 +411,16 @@ export class BlockFeeRatesGraphComponent implements OnInit {
     });
   }
 
-  isMobile() {
-    return (window.innerWidth <= 767.98);
-  }
-
   onSaveChart() {
     // @ts-ignore
     const prevBottom = this.chartOptions.grid.bottom;
     const now = new Date();
+    if (this.chartOptions.legend) {
+      const currentLegend = this.chartInstance.getOption().legend;
+      if (currentLegend?.[0]?.selected) {
+        (this.chartOptions.legend as any).selected = currentLegend[0].selected;
+      }
+    }
     // @ts-ignore
     this.chartOptions.grid.bottom = 40;
     this.chartOptions.backgroundColor = 'var(--active-bg)';

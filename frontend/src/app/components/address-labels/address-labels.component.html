@@ -13,8 +13,18 @@
 </ng-template>
 
 <ng-template #default>
+  @if (faq) {
+    <a [routerLink]="['/docs/faq' | relativeUrl]" [fragment]="faq"><ng-container *ngTemplateOutlet="badge"></ng-container></a>
+  } @else {
+    <ng-container *ngTemplateOutlet="badge"></ng-container>
+  }
+</ng-template>
+
+<ng-template #badge>
   <span
     *ngIf="label"
     class="badge rounded-pill bg-warning {{ class }}"
+    [ngbTooltip]="tooltip"
+    placement="bottom"
   >{{ label }}</span>
 </ng-template>
