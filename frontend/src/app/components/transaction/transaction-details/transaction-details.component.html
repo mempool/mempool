@@ -2,7 +2,7 @@
   <div class="row">
     @if (isMobile) {
       <div class="col-sm">
-        <table class="table table-borderless table-striped">
+        <table class="table table-borderless table-striped details-table">
           <tbody>
               <ng-container *ngTemplateOutlet="detailsLeft"></ng-container>
               <ng-container *ngTemplateOutlet="detailsRight"></ng-container>
@@ -109,7 +109,7 @@
       @if (featuresEnabled) {
         <tr>
           <td class="td-width" i18n="transaction.features|Transaction features" id="acceleratePreviewAnchor">Features</td>
-          <td>
+          <td class="wrap-cell">
             <app-tx-features [tx]="tx"></app-tx-features>
           </td>
         </tr>
@@ -206,7 +206,7 @@
             <span class="badge badge-accelerated me-1" i18n="transaction.audit.accelerated">Accelerated</span>
           }
           <ng-container *ngFor="let filter of filters;">
-            <span class="badge bg-primary filter-tag me-1">{{ filter.label }}</span>
+            <span class="badge bg-primary filter-tag me-1"><fa-icon *ngIf="filter.faIcon" [icon]="['fas', filter.faIcon]" [fixedWidth]="true"></fa-icon>{{ filter.label }}</span>
           </ng-container>
         </td>
       </tr>

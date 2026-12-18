@@ -14,6 +14,8 @@ import { MinersService } from '@app/services/miners.service';
 const OFFLINE_RETRY_AFTER_MS = 2000;
 const OFFLINE_PING_CHECK_AFTER_MS = 30000;
 const EXPECT_PING_RESPONSE_AFTER_MS = 5000;
+const DEPLOY_RELOAD_MIN_MS = 60_000;
+const DEPLOY_RELOAD_JITTER_MS = 60_000;
 
 const initData = makeStateKey('/api/v1/init-data');
 
@@ -33,7 +35,14 @@ export class WebsocketService {
   private isTrackingRbf: 'all' | 'fullRbf' | false = false;
   private isTrackingRbfSummary = false;
   private isTrackingAddress: string | false = false;
+  private isTrackingScriptPubkeys: string[] | false = false;
   private isTrackingAddresses: string[] | false = false;
+  private trackAddressesRequest = 0;
+  /**
+   * The track-addresses request each unanswered ping went with (null for the online check). The
+   * server answers a connection's messages in order, so each pong closes the oldest one.
+   */
+  private pendingPongs: (number | null)[] = [];
   private isTrackingAccelerations: boolean = false;
   private isTrackingWallet: boolean = false;
   private trackingWalletName: string;
@@ -42,6 +51,7 @@ export class WebsocketService {
   private trackingMempoolBlockNetwork: string;
   private stoppingTrackMempoolBlock: any | null = null;
   private latestGitCommit = '';
+  private reloadScheduled = false;
   private onlineCheckTimeout: number;
   private onlineCheckTimeoutTwo: number;
   private subscription: Subscription;
@@ -89,6 +99,9 @@ export class WebsocketService {
         this.stateService.resetChainTip();
 
         this.reconnectWebsocket();
+        if (this.lastWant) {
+          this.want(JSON.parse(this.lastWant), true);
+        }
       });
     }
   }
@@ -100,6 +113,7 @@ export class WebsocketService {
     this.websocketSubject = webSocket<WebsocketResponse>(
       this.webSocketUrl.replace('{network}', this.network ? '/' + this.network : '')
     );
+    this.pendingPongs = [];
 
     this.startSubscription(retrying, hasInitData);
   }
@@ -137,8 +151,11 @@ export class WebsocketService {
           if (this.isTrackingAddress) {
             this.startTrackAddress(this.isTrackingAddress);
           }
+          if (this.isTrackingScriptPubkeys) {
+            this.startTrackScriptPubkeys(this.isTrackingScriptPubkeys);
+          }
           if (this.isTrackingAddresses) {
-            this.startTrackAddresses(this.isTrackingAddresses);
+            this.startTrackAddresses(this.isTrackingAddresses, this.trackAddressesRequest);
           }
           if (this.isTrackingAccelerations) {
             this.startTrackAccelerations();
@@ -194,13 +211,33 @@ export class WebsocketService {
   }
 
   stopTrackingAddress() {
+    if (!this.isTrackingAddress) {
+      return;
+    }
     this.websocketSubject.next({ 'track-address': 'stop' });
     this.isTrackingAddress = false;
   }
 
-  startTrackAddresses(addresses: string[]) {
-    this.websocketSubject.next({ 'track-addresses': addresses });
+  startTrackScriptPubkeys(scriptpubkeys: string[]) {
+    this.websocketSubject.next({ 'track-scriptpubkeys': scriptpubkeys });
+    this.isTrackingScriptPubkeys = scriptpubkeys;
+  }
+
+  stopTrackingScriptPubkeys() {
+    if (!this.isTrackingScriptPubkeys) {
+      return;
+    }
+    this.websocketSubject.next({ 'track-scriptpubkeys': [] });
+    this.isTrackingScriptPubkeys = false;
+  }
+
+  /** Returns the request's number; a refusal is published on trackAddressesError$ with it. */
+  startTrackAddresses(addresses: string[], request = ++this.trackAddressesRequest): number {
+    // The ping's pong arrives with the reply to this request: a refusal, or nothing if accepted.
+    this.pendingPongs.push(request);
+    this.websocketSubject.next({ 'track-addresses': addresses, action: 'ping' });
     this.isTrackingAddresses = addresses;
+    return request;
   }
 
   stopTrackingAddresses() {
@@ -337,6 +374,7 @@ export class WebsocketService {
     clearTimeout(this.onlineCheckTimeoutTwo);
 
     this.onlineCheckTimeout = window.setTimeout(() => {
+      this.pendingPongs.push(null);
       this.websocketSubject.next({action: 'ping'});
       this.onlineCheckTimeoutTwo = window.setTimeout(() => {
         if (!this.goneOffline) {
@@ -450,12 +488,11 @@ export class WebsocketService {
 
       if (!this.latestGitCommit) {
         this.latestGitCommit = response.backendInfo.gitCommit;
-      } else {
-        if (this.latestGitCommit !== response.backendInfo.gitCommit) {
-          setTimeout(() => {
-            window.location.reload();
-          }, Math.floor(Math.random() * 60000) + 60000);
-        }
+      } else if (this.latestGitCommit !== response.backendInfo.gitCommit && !this.reloadScheduled) {
+        this.reloadScheduled = true;
+        setTimeout(() => {
+          window.location.reload();
+        }, Math.floor(Math.random() * DEPLOY_RELOAD_JITTER_MS) + DEPLOY_RELOAD_MIN_MS);
       }
     }
 
@@ -473,6 +510,17 @@ export class WebsocketService {
 
     if (response['multi-address-transactions']) {
       this.stateService.multiAddressTransactions$.next(response['multi-address-transactions']);
+    }
+
+    if (response['multi-scriptpubkey-transactions']) {
+      this.stateService.multiScriptPubkeyTransactions$.next(response['multi-scriptpubkey-transactions']);
+    }
+
+    if (response.pong) {
+      const request = this.pendingPongs.shift();
+      if (request && response['track-addresses-error']) {
+        this.stateService.trackAddressesError$.next(request);
+      }
     }
 
     if (response['block-transactions']) {

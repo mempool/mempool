@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, ChangeDetectorRef, Component, Inject, Input, LOCALE_ID, OnChanges, OnDestroy, OnInit, SimpleChanges } from '@angular/core';
-import { EChartsOption } from '@app/graphs/echarts';
+import { EChartsOption, echarts } from '@app/graphs/echarts';
 import { BehaviorSubject, Observable, Subscription, combineLatest } from 'rxjs';
 import { tap } from 'rxjs/operators';
 import { AddressTxSummary } from '@interfaces/electrs.interface';
@@ -9,6 +9,7 @@ import { SeriesOption } from 'echarts/types/dist/echarts';
 import { WalletStats } from '@app/shared/wallet-stats';
 import { originalChartColors as chartColors } from '@app/app.constants';
 import { Treasury } from '@interfaces/node-api.interface';
+import { isMobile } from '@app/shared/common.utils';
 
 
 // export const treasuriesPalette = [
@@ -245,7 +246,7 @@ export class TreasuriesGraphComponent implements OnInit, OnChanges, OnDestroy {
         }
       } : undefined,
       tooltip: {
-        show: !this.isMobile(),
+        show: !isMobile(),
         trigger: 'axis',
         axisPointer: {
           type: 'line'
@@ -313,7 +314,7 @@ export class TreasuriesGraphComponent implements OnInit, OnChanges, OnDestroy {
                 const marker = `<span style="display:inline-block;margin-right:4px;border-radius:10px;width:10px;height:10px;background-color:${markerColor};"></span>`;
 
                 tooltip += `<div style="display: flex; justify-content: space-between;">
-                  <span style="text-align: left; margin-right: 10px;">${marker} ${treasury.name || treasury.enterprise || treasury.wallet}:</span>
+                  <span style="text-align: left; margin-right: 10px;">${marker} ${echarts.format.encodeHTML(treasury.name || treasury.enterprise || treasury.wallet)}:</span>
                   <span style="text-align: right;">${this.formatBTC(balance)}</span>
                 </div>`;
               }
@@ -326,7 +327,7 @@ export class TreasuriesGraphComponent implements OnInit, OnChanges, OnDestroy {
       },
       xAxis: {
         type: 'time',
-        splitNumber: this.isMobile() ? 5 : 10,
+        splitNumber: isMobile() ? 5 : 10,
         axisLabel: {
           hideOverlap: true,
         }
@@ -416,9 +417,5 @@ export class TreasuriesGraphComponent implements OnInit, OnChanges, OnDestroy {
     if (this.subscription) {
       this.subscription.unsubscribe();
     }
-  }
-
-  isMobile() {
-    return (window.innerWidth <= 767.98);
   }
 }

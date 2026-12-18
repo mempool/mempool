@@ -32,7 +32,10 @@ export interface WebsocketResponse {
   'track-tx'?: string;
   'track-address'?: string;
   'track-addresses'?: string[];
+  'track-addresses-error'?: string;
+  pong?: boolean;
   'track-scriptpubkeys'?: string[];
+  'multi-scriptpubkey-transactions'?: { [scriptpubkey: string]: { mempool: Transaction[], confirmed: Transaction[], removed: Transaction[] } };
   'track-asset'?: string;
   'track-mempool-block'?: number;
   'track-rbf'?: string;
