@@ -1080,8 +1080,7 @@ echo "[*] Installing nvm.sh from GitHub"
 osSudo "${MEMPOOL_USER}" sh -c 'curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.39.7/install.sh | bash'
 
 echo "[*] Building NodeJS via nvm.sh"
-osSudo "${MEMPOOL_USER}" zsh -c 'source ~/.zshrc ; nvm install v26.13.1 --shared-zlib'
-osSudo "${MEMPOOL_USER}" zsh -c 'source ~/.zshrc ; nvm alias default 26.13.1'
+osSudo "${MEMPOOL_USER}" zsh -c 'source ~/.zshrc ; nvm install --default --latest-npm v26.15.1 --shared-zlib'
 
 ####################
 # Tor installation #
