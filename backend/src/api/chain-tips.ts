@@ -64,11 +64,15 @@ class ChainTips {
       this.chainTips = await bitcoinClient.getChainTips();
       this.validChainTips = this.chainTips.filter(tip => tip.status === 'valid-fork' || tip.status === 'valid-headers').sort((a, b) => b.height - a.height);
 
-      const activeTipHeight = this.chainTips.find(tip => tip.status === 'active')?.height || (await bitcoinApi.$getBlockHeightTip());
-      let minIndexHeight = 0;
-      const indexedBlockAmount = Math.min(config.MEMPOOL.INDEXING_BLOCKS_AMOUNT, activeTipHeight);
-      if (indexedBlockAmount > 0) {
-        minIndexHeight = Math.max(0, activeTipHeight - indexedBlockAmount + 1);
+      const activeTipHeight = this.chainTips.find(tip => tip.status === 'active')?.height ?? (await bitcoinApi.$getBlockHeightTip());
+      const indexingEnabled = Common.indexingEnabled();
+      let minIndexHeight = Infinity;
+      if (indexingEnabled) {
+        if (config.MEMPOOL.INDEXING_BLOCKS_AMOUNT < 0) {
+          minIndexHeight = 0;
+        } else if (config.MEMPOOL.INDEXING_BLOCKS_AMOUNT > 0) {
+          minIndexHeight = Math.max(0, activeTipHeight - config.MEMPOOL.INDEXING_BLOCKS_AMOUNT + 1);
+        }
       }
 
       const start = Date.now();
@@ -94,8 +98,8 @@ class ChainTips {
                   prevhash: block.previousblockhash,
                 };
                 this.blockCache[hash] = orphan;
-                // don't index stale blocks below the INDEXING_BLOCKS_AMOUNT cutoff
-                if (block.height >= minIndexHeight) {
+                // don't index stale blocks when indexing is disabled or below the INDEXING_BLOCKS_AMOUNT cutoff
+                if (indexingEnabled && block.height >= minIndexHeight) {
                   if (this.indexingQueue.length < this.maxIndexingQueueSize) {
                     this.indexingQueue.push({ block, tip: orphan });
                   } else {
@@ -143,7 +147,9 @@ class ChainTips {
       this.trimStaleBlocksCache();
 
       // index new orphaned blocks in the background
-      void this.$indexOrphanedBlocks();
+      if (indexingEnabled) {
+        void this.$indexOrphanedBlocks();
+      }
 
       logger.debug(`Updated orphaned blocks cache. Fetched ${newOrphans} new orphaned blocks. Total ${allOrphans.length}`);
     } catch (e) {
@@ -153,13 +159,13 @@ class ChainTips {
 
   /** @asyncSafe */
   private async $indexOrphanedBlocks(): Promise<void> {
-    if (this.indexingOrphanedBlocks) {
+    if (!Common.indexingEnabled() || this.indexingOrphanedBlocks) {
       return;
     }
     this.indexingOrphanedBlocks = true;
     while (this.indexingQueue.length > 0) {
       // eslint-disable-next-line @typescript-eslint/no-non-null-assertion, prefer-const
-      let { blockhash, block, tip } = this.indexingQueue.shift()!;
+      let { blockhash, block } = this.indexingQueue.shift()!;
       if (!block && !blockhash) {
         continue;
       }
@@ -171,14 +177,20 @@ class ChainTips {
           continue;
         }
         let staleBlock: BlockExtended | undefined;
-        const alreadyIndexed = await BlocksSummariesRepository.$isSummaryIndexed(block.id);
+        const blockIndexed = await BlocksRepository.$isBlockIndexed(block.id);
+        const needSummary = Common.blocksSummariesIndexingEnabled() && !(await BlocksSummariesRepository.$isSummaryIndexed(block.id));
         const needToCache = this.shouldCacheStaleBlock(block.id, block.height);
-        if (!alreadyIndexed) {
+        if (!blockIndexed) {
           staleBlock = await blocks.$indexBlock(block.id, block, true);
+        }
+        if (needSummary) {
           await blocks.$indexBlockSummary(block.id, block.height, true);
+        }
+        if (!blockIndexed || needSummary) {
           // don't DDOS core by indexing too fast
           await Common.sleep$(5000);
-        } else if (needToCache) {
+        }
+        if (!staleBlock && needToCache) {
           staleBlock = await blocks.$getBlock(block.id, true) as BlockExtended;
         }
 
@@ -312,12 +324,14 @@ class ChainTips {
       }
     }
 
-    const indexedBlocks = await BlocksRepository.$getStaleTipBlocks([...missingHeights], [...missingHashes]);
-    for (const block of indexedBlocks) {
-      if (missingHashes.has(block.id)) {
-        staleByHash.set(block.id, block);
-      } else {
-        canonicalByHeight.set(block.height, block);
+    if (config.DATABASE.ENABLED && (missingHeights.size > 0 || missingHashes.size > 0)) {
+      const indexedBlocks = await BlocksRepository.$getStaleTipBlocks([...missingHeights], [...missingHashes]);
+      for (const block of indexedBlocks) {
+        if (missingHashes.has(block.id)) {
+          staleByHash.set(block.id, block);
+        } else {
+          canonicalByHeight.set(block.height, block);
+        }
       }
     }
 

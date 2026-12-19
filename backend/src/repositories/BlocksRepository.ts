@@ -571,6 +571,23 @@ class BlocksRepository {
   }
 
   /**
+   * Check whether a block hash is already present in the blocks table
+   * @asyncSafe
+   */
+  public async $isBlockIndexed(hash: string): Promise<boolean> {
+    if (!Common.indexingEnabled()) {
+      return false;
+    }
+    try {
+      const [rows]: any[] = await DB.query(`SELECT hash FROM blocks WHERE hash = ? LIMIT 1`, [hash]);
+      return rows.length > 0;
+    } catch (e) {
+      logger.err(`Cannot check if block ${hash} is indexed. Reason: ` + (e instanceof Error ? e.message : e));
+    }
+    return false;
+  }
+
+  /**
    * Get one block by hash
    * @asyncSafe
    */
