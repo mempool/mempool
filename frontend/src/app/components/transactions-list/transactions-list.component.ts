@@ -531,14 +531,6 @@ export class TransactionsListComponent implements OnInit, OnChanges, OnDestroy {
       this.showFullScript = {};
       this.showFullWitness = {};
     } else {
-      this.showFullScript = this.transactions[0] ? this.transactions[0].vin.reduce((acc, _, i) => ({...acc, [i]: false}), {}) : {};
-      this.showFullWitness = this.transactions[0] ? this.transactions[0].vin.reduce((acc, vin, vinIndex) => {
-        acc[vinIndex] = vin.witness ? vin.witness.reduce((witnessAcc, _, witnessIndex) => {
-          witnessAcc[witnessIndex] = false;
-          return witnessAcc;
-        }, {}) : {};
-        return acc;
-      }, {}) : {};
       this.showDetails$.next(true);
     }
   }
@@ -606,7 +598,8 @@ export class TransactionsListComponent implements OnInit, OnChanges, OnDestroy {
   }
 
   toggleShowFullWitness(vinIndex: number, witnessIndex: number): void {
-    this.showFullWitness[vinIndex][witnessIndex] = !this.showFullWitness[vinIndex][witnessIndex];
+    const witnessFlags = this.showFullWitness[vinIndex] ??= {};
+    witnessFlags[witnessIndex] = !witnessFlags[witnessIndex];
   }
 
   toggleShowFullScriptPubkeyAsm(voutIndex: number): void {

@@ -200,7 +200,7 @@
                                 <span class="control-block" ngbTooltip="taproot control block" i18n-ngbTooltip="transactions-list.taproot.control-block" (click)="toggleTaprootControlBlock(vindex)">
                                   <fa-icon [icon]="['fas', 'code-fork']" [fixedWidth]="true" [rotate]="180"></fa-icon>
                                 </span>
-                                <ng-container *ngTemplateOutlet="taprootControlBlock; context: { $implicit: vin.taprootInfo?.scriptPath, controlBlock: witness, truncate: !showFullWitness[vindex][windex] }"></ng-container>
+                                <ng-container *ngTemplateOutlet="taprootControlBlock; context: { $implicit: vin.taprootInfo?.scriptPath, controlBlock: witness, truncate: !showFullWitness[vindex]?.[windex] }"></ng-container>
                               } @else if (windex === vin.taprootInfo?.scriptIndex || (windex === vin.witness.length - 1 && ['p2sh', 'v0_p2wsh'].includes(vin.prevout?.scriptpubkey_type) && vin.scriptsig.length !== 46)) {
                                 <span class="script" ngbTooltip="script" i18n-ngbTooltip="shared.script">
                                   <fa-icon [icon]="['fas', 'code']" [fixedWidth]="true"></fa-icon>
@@ -212,7 +212,7 @@
                               }
                               @if (windex !== vin.taprootInfo?.controlBlockIndex) {
                                 @if (witness.length > 1000) {
-                                  @if (!showFullWitness[vindex][windex]) {
+                                  @if (!showFullWitness[vindex]?.[windex]) {
                                     {{ witness | slice:0:1000 }}
                                   } @else {
                                     {{ witness }}
@@ -238,11 +238,11 @@
                             </p>
                             @if (witness.length > 1000) {
                               <div style="display: flex;">
-                                @if (!showFullWitness[vindex][windex]) {
+                                @if (!showFullWitness[vindex]?.[windex]) {
                                   <span>...</span>
                                 }
                                 <label class="btn btn-sm btn-primary mt-2" (click)="toggleShowFullWitness(vindex, windex)" style="margin-left: auto;">
-                                  @if (!showFullWitness[vindex][windex]) {
+                                  @if (!showFullWitness[vindex]?.[windex]) {
                                     <span i18n="show-all">Show all</span>
                                   } @else {
                                     <span i18n="show-less">Show less</span>
