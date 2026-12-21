@@ -659,6 +659,10 @@ class BitcoinRoutes {
   private async getStaleTips(req: Request, res: Response) {
     try {
       if (['mainnet', 'testnet', 'signet', 'testnet4', 'regtest'].includes(config.MEMPOOL.NETWORK)) { // Bitcoin
+        if (!Common.indexingEnabled()) {
+          handleError(req, res, 404, `Indexing is required for this API`);
+          return;
+        }
         let fromHeight: number | undefined;
         if (req.params.height !== undefined) {
           fromHeight = parseInt(req.params.height, 10);
