@@ -1,5 +1,5 @@
 import { Component, OnInit, ChangeDetectionStrategy } from '@angular/core';
-import { BehaviorSubject, Observable, of, timer } from 'rxjs';
+import { BehaviorSubject, Observable, of, throwError, timer } from 'rxjs';
 import { catchError, map, retry, share, switchMap, tap } from 'rxjs/operators';
 import { StaleTip, StaleTipBlock } from '@interfaces/node-api.interface';
 import { ApiService } from '@app/services/api.service';
@@ -44,6 +44,7 @@ export class StaleList implements OnInit {
   isLoading = true;
   isLoadingMore = false;
   fullyLoaded = false;
+  indexingRequired = false;
   error: unknown = null;
 
   gradientColors = {
@@ -82,12 +83,20 @@ export class StaleList implements OnInit {
         retry({
           count: 2,
           delay: (err) => {
+            if (err?.status === 404) {
+              return throwError(() => err);
+            }
             this.error = err;
             return timer(1000);
           },
         }),
         catchError((err) => {
-          this.error = err;
+          if (err?.status === 404 && (err?.error?.error === 'Indexing is required for this API' || err?.error === 'Indexing is required for this API')) {
+            this.indexingRequired = true;
+            this.fullyLoaded = true;
+          } else {
+            this.error = err;
+          }
           this.isLoading = false;
           this.isLoadingMore = false;
           return of(null);
