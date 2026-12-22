@@ -2,14 +2,28 @@ const http = require('http');
 const https = require('https');
 import { readFileSync } from 'fs';
 
+const RETRYABLE_METHOD_RE = /^(get(?!newaddress$|rawchangeaddress$|accountaddress$)|decode|validate|estimate|test|verify|list|help$|ping$|tweakfedpegscript$)/;
+
 const JsonRPC = function (opts) {
   // @ts-ignore
   this.opts = opts || {};
   // @ts-ignore
   this.http = this.opts.ssl ? https : http;
+  // @ts-ignore
+  this.agent = new this.http.Agent({
+    keepAlive: true,
+    // @ts-ignore
+    maxSockets: this.opts.maxSockets || 16,
+    // @ts-ignore
+    maxFreeSockets: this.opts.maxFreeSockets || 8,
+  });
 };
 
 JsonRPC.prototype.call = function (method, params) {
+  return this._call(method, params, false);
+};
+
+JsonRPC.prototype._call = function (method, params, retried) {
   return new Promise((resolve, reject) => {
     const time = Date.now();
     let requestJSON;
@@ -44,9 +58,9 @@ JsonRPC.prototype.call = function (method, params) {
       path: '/',
       headers: {
         'Host': this.opts.host || 'localhost',
-        'Content-Length': requestJSON.length
+        'Content-Length': Buffer.byteLength(requestJSON, 'utf8')
       },
-      agent: false,
+      agent: this.agent,
       rejectUnauthorized: this.opts.ssl && this.opts.sslStrict !== false
     };
 
@@ -69,6 +83,7 @@ JsonRPC.prototype.call = function (method, params) {
 
     // Now we'll make a request to the server
     let cbCalled = false;
+    let responseReceived = false;
     const request = this.http.request(requestOptions);
 
     // start request timeout timer
@@ -93,14 +108,22 @@ JsonRPC.prototype.call = function (method, params) {
       reject(err);
     });
 
-    request.on('error', function (err) {
+    request.on('error', (err) => {
       if (cbCalled) {return;}
       cbCalled = true;
       clearTimeout(reqTimeout);
+      const isRetryable = Array.isArray(method)
+        ? method.every((c) => typeof c?.method === 'string' && RETRYABLE_METHOD_RE.test(c.method))
+        : typeof method === 'string' && RETRYABLE_METHOD_RE.test(method);
+      if (!retried && isRetryable && request.reusedSocket && !responseReceived && (err.code === 'ECONNRESET' || err.code === 'EPIPE')) {
+        this._call(method, params, true).then(resolve, reject);
+        return;
+      }
       reject(err);
     });
 
     request.on('response', (response) => {
+      responseReceived = true;
       clearTimeout(reqTimeout);
 
       // We need to buffer the response chunks in a nonblocking way.

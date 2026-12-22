@@ -138,7 +138,11 @@
         </div>
       </div>
 
-      <div class="no-chain-tips" *ngIf="!chainTips?.length && !isLoading && !error">
+      <div class="no-chain-tips" *ngIf="indexingRequired && !isLoading">
+        <p i18n="chain-tips.indexing-required">Indexing is required to view stale chain tips.</p>
+      </div>
+
+      <div class="no-chain-tips" *ngIf="!chainTips?.length && !isLoading && !error && !indexingRequired">
         <p i18n="chain-tips.no-stale-blocks-yet">This node hasn't seen any stale blocks yet!</p>
       </div>
     </ng-container>
