@@ -9,6 +9,12 @@ import { Common } from '../common';
 
 type MyAccelerationStatus = 'requested' | 'accelerating' | 'done';
 
+const TXID_REGEX = /^[a-f0-9]{64}$/i;
+const MAX_MY_ACCELERATIONS = 1000;
+const ACCELERATION_EXPIRY_MS = 10 * 60 * 1000;
+const ON_DEMAND_REQUESTED_POLL_INTERVAL_MS = 10 * 1000;
+const ON_DEMAND_ACCELERATING_POLL_INTERVAL_MS = 10 * 60 * 1000;
+
 export interface Acceleration {
   txid: string,
   added: number,
@@ -53,7 +59,8 @@ class AccelerationApi {
   private lastPing = Date.now();
   private lastPong = Date.now();
   private forcePoll = false;
-  private myAccelerations: Record<string, { status: MyAccelerationStatus, added: number, acceleration?: Acceleration }> = {};
+  private refreshRequested = false;
+  private myAccelerations: Map<string, { status: MyAccelerationStatus, added: number, acceleration?: Acceleration }> = new Map();
 
   public constructor() {}
 
@@ -62,13 +69,61 @@ class AccelerationApi {
   }
 
   public countMyAccelerationsWithStatus(filter: MyAccelerationStatus): number {
-    return Object.values(this.myAccelerations).reduce((count, {status}) => { return count + (status === filter ? 1 : 0); }, 0);
+    let count = 0;
+    for (const { status } of this.myAccelerations.values()) {
+      if (status === filter) {
+        count++;
+      }
+    }
+    return count;
+  }
+
+  private pruneExpiredAccelerations(now: number): void {
+    const cutoff = now - ACCELERATION_EXPIRY_MS;
+    for (const [txid, { status, added }] of this.myAccelerations.entries()) {
+      if ((status === 'requested' || status === 'done') && added < cutoff) {
+        this.myAccelerations.delete(txid);
+      }
+    }
+  }
+
+  private evictOldestNonAccelerating(): boolean {
+    let oldestRequested: string | null = null;
+    for (const [txid, { status }] of this.myAccelerations.entries()) {
+      if (status === 'done') {
+        this.myAccelerations.delete(txid);
+        return true;
+      }
+      if (status === 'requested' && oldestRequested === null) {
+        oldestRequested = txid;
+      }
+    }
+    if (oldestRequested !== null) {
+      this.myAccelerations.delete(oldestRequested);
+      return true;
+    }
+    return false;
   }
 
   public accelerationRequested(txid: string): void {
-    if (this.onDemandPollingEnabled) {
-      this.myAccelerations[txid] = { status: 'requested', added: Date.now() };
+    if (!this.onDemandPollingEnabled || !TXID_REGEX.test(txid)) {
+      return;
     }
+    const existing = this.myAccelerations.get(txid);
+    if (existing?.status === 'accelerating') {
+      this.refreshRequested = true;
+      return;
+    }
+    const now = Date.now();
+    this.pruneExpiredAccelerations(now);
+    if (!existing && this.myAccelerations.size >= MAX_MY_ACCELERATIONS) {
+      if (!this.evictOldestNonAccelerating()) {
+        logger.debug(`Skipped on-demand acceleration request for ${txid}: queue full`);
+        return;
+      }
+    }
+    this.myAccelerations.delete(txid);
+    this.myAccelerations.set(txid, { status: 'requested', added: now });
   }
 
   public accelerationConfirmed(): void {
@@ -107,43 +162,45 @@ class AccelerationApi {
   }
 
   private async $updateAccelerationsOnDemand(): Promise<Record<string, Acceleration> | null> {
+    const now = Date.now();
+    this.pruneExpiredAccelerations(now);
+
     const shouldUpdate = this.forcePoll
-      || this.countMyAccelerationsWithStatus('requested') > 0
-      || (this.countMyAccelerationsWithStatus('accelerating') > 0 && this.lastPoll < (Date.now() - (10 * 60 * 1000)));
+      || ((this.refreshRequested || this.countMyAccelerationsWithStatus('requested') > 0) && this.lastPoll < now - ON_DEMAND_REQUESTED_POLL_INTERVAL_MS)
+      || (this.countMyAccelerationsWithStatus('accelerating') > 0 && this.lastPoll < now - ON_DEMAND_ACCELERATING_POLL_INTERVAL_MS);
 
     // update accelerations if necessary
     if (shouldUpdate) {
+      this.forcePoll = false;
+      this.refreshRequested = false;
       const accelerations = await this.$fetchAccelerations();
       this.lastPoll = Date.now();
-      this.forcePoll = false;
       if (accelerations) {
-        const latestAccelerations: Record<string, Acceleration> = {};
+        const latestAccelerations: Record<string, Acceleration> = Object.create(null);
         // set relevant accelerations to 'accelerating'
         for (const acc of accelerations) {
-          if (this.myAccelerations[acc.txid]) {
+          if (this.myAccelerations.has(acc.txid)) {
             latestAccelerations[acc.txid] = acc;
-            this.myAccelerations[acc.txid] = { status: 'accelerating', added: Date.now(), acceleration: acc };
+            this.myAccelerations.set(acc.txid, { status: 'accelerating', added: Date.now(), acceleration: acc });
           }
         }
         // txs that are no longer accelerating are either confirmed or canceled, so mark for expiry
-        for (const [txid, { status, acceleration }] of Object.entries(this.myAccelerations)) {
-          if (status === 'accelerating' && !latestAccelerations[txid]) {
-            this.myAccelerations[txid] = { status: 'done', added: Date.now(), acceleration };
+        for (const [txid, { status, acceleration }] of this.myAccelerations.entries()) {
+          if (status === 'accelerating' && !Object.prototype.hasOwnProperty.call(latestAccelerations, txid)) {
+            this.myAccelerations.set(txid, { status: 'done', added: Date.now(), acceleration });
           }
         }
       }
     }
 
     // clear expired accelerations (confirmed / failed / not accepted) after 10 minutes
-    for (const [txid, { status, added }] of Object.entries(this.myAccelerations)) {
-      if (['requested', 'done'].includes(status) && added < (Date.now() - (1000 * 60 * 10))) {
-        delete this.myAccelerations[txid];
-      }
-    }
+    this.pruneExpiredAccelerations(Date.now());
 
-    const latestAccelerations = {};
-    for (const acc of Object.values(this.myAccelerations).map(({ acceleration }) => acceleration).filter(acc => acc) as Acceleration[]) {
-      latestAccelerations[acc.txid] = acc;
+    const latestAccelerations: Record<string, Acceleration> = {};
+    for (const { acceleration } of this.myAccelerations.values()) {
+      if (acceleration) {
+        latestAccelerations[acceleration.txid] = acceleration;
+      }
     }
     this._accelerations = latestAccelerations;
     return this._accelerations;

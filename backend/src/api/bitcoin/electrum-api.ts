@@ -83,15 +83,19 @@ class BitcoindElectrsApi extends BitcoinApi implements AbstractBitcoinApi {
       throw new Error('Invalid Bitcoin address');
     }
 
+    let progressStarted = false;
     try {
-      loadingIndicators.setProgress('address-' + address, 0);
-
       const transactions: IEsploraApi.Transaction[] = [];
       const history = await this.$getScriptHashHistory(addressInfo.scriptPubKey);
       this.sortHistory(history);
 
       const startingIndex = history.findIndex((historicalTx) => historicalTx.tx_hash === lastSeenTxId) + 1;
       const endIndex = Math.min(startingIndex + 10, history.length);
+
+      if (endIndex > startingIndex) {
+        progressStarted = true;
+        loadingIndicators.setProgress('address-' + address, 0);
+      }
 
       for (let i = startingIndex; i < endIndex; i++) {
         const tx = await this.$getRawTransaction(history[i].tx_hash, false, true);
@@ -103,7 +107,9 @@ class BitcoindElectrsApi extends BitcoinApi implements AbstractBitcoinApi {
     } catch (e: any) {
       throw new Error(typeof e === 'string' ? e : e && e.message || e);
     } finally {
-      loadingIndicators.setProgress('address-' + address, 100);
+      if (progressStarted) {
+        loadingIndicators.setProgress('address-' + address, 100);
+      }
     }
   }
 
@@ -153,9 +159,8 @@ class BitcoindElectrsApi extends BitcoinApi implements AbstractBitcoinApi {
   }
 
   async $getScriptHashTransactions(scripthash: string, lastSeenTxId?: string): Promise<IEsploraApi.Transaction[]> {
+    let progressStarted = false;
     try {
-      loadingIndicators.setProgress('address-' + scripthash, 0);
-
       const electrumScripthash = this.reverseHex(scripthash);
       const transactions: IEsploraApi.Transaction[] = [];
       let history = memoryCache.get<IElectrumApi.ScriptHashHistory[]>('Scripthash_getHistory', electrumScripthash);
@@ -171,6 +176,11 @@ class BitcoindElectrsApi extends BitcoinApi implements AbstractBitcoinApi {
       const startingIndex = history.findIndex((historicalTx) => historicalTx.tx_hash === lastSeenTxId) + 1;
       const endIndex = Math.min(startingIndex + 10, history.length);
 
+      if (endIndex > startingIndex) {
+        progressStarted = true;
+        loadingIndicators.setProgress('address-' + scripthash, 0);
+      }
+
       for (let i = startingIndex; i < endIndex; i++) {
         const tx = await this.$getRawTransaction(history[i].tx_hash, false, true);
         transactions.push(tx);
@@ -181,7 +191,9 @@ class BitcoindElectrsApi extends BitcoinApi implements AbstractBitcoinApi {
     } catch (e: any) {
       throw new Error(typeof e === 'string' ? e : e && e.message || e);
     } finally {
-      loadingIndicators.setProgress('address-' + scripthash, 100);
+      if (progressStarted) {
+        loadingIndicators.setProgress('address-' + scripthash, 100);
+      }
     }
   }
 

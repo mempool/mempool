@@ -27,11 +27,12 @@ import FlagValueRepository, { INTERVAL_PRESETS } from '../../repositories/FlagVa
 const TXID_REGEX = /^[a-f0-9]{64}$/i;
 const BLOCK_HASH_REGEX = /^[a-f0-9]{64}$/i;
 const ADDRESS_REGEX = /^[a-z0-9]{2,120}$/i;
-const SCRIPT_HASH_REGEX = /^([a-f0-9]{2})+$/i;
+const SCRIPT_HASH_REGEX = /^[a-f0-9]{64}$/i;
 const MAX_TRANSACTION_TIMES = 100;
 const MAX_PSBT_INPUTS = 100;
 const MAX_OUTSPENDS_OUTPUTS = 20000;
 const JUST_NUMBERS_REGEX = /^[1-9]\d*$/;
+const NON_NEGATIVE_INT_REGEX = /^\d+$/;
 
 class BitcoinRoutes {
   public initRoutes(app: Application) {
@@ -724,14 +725,21 @@ class BitcoinRoutes {
       handleError(req, res, 400, `Invalid block hash`);
       return;
     }
+    if (req.params.index !== undefined && !NON_NEGATIVE_INT_REGEX.test(req.params.index)) {
+      handleError(req, res, 400, `Invalid block transaction index`);
+      return;
+    }
+    let progressStarted = false;
     try {
-      loadingIndicators.setProgress('blocktxs-' + req.params.hash, 0);
-
       const txIds = await bitcoinApi.$getTxIdsForBlock(req.params.hash);
       const transactions: TransactionExtended[] = [];
       const startingIndex = Math.max(0, parseInt(req.params.index || '0', 10));
 
       const endIndex = Math.min(startingIndex + 10, txIds.length);
+      if (endIndex > startingIndex) {
+        progressStarted = true;
+        loadingIndicators.setProgress('blocktxs-' + req.params.hash, 0);
+      }
       for (let i = startingIndex; i < endIndex; i++) {
         try {
           const transaction = await transactionUtils.$getTransactionExtended(txIds[i], true, true);
@@ -745,7 +753,9 @@ class BitcoinRoutes {
     } catch (e) {
       handleError(req, res, 500, 'Failed to get block transactions');
     } finally {
-      loadingIndicators.setProgress('blocktxs-' + req.params.hash, 100);
+      if (progressStarted) {
+        loadingIndicators.setProgress('blocktxs-' + req.params.hash, 100);
+      }
     }
   }
 
