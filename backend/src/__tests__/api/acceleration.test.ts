@@ -55,7 +55,7 @@ describe('AccelerationApi on-demand polling', () => {
     (accelerationApi as any)._accelerations = {};
     (accelerationApi as any).lastPoll = 0;
     (accelerationApi as any).forcePoll = false;
-    (accelerationApi as any).refreshRequested = false;
+    (accelerationApi as any).refreshRequestedUntil = 0;
     mockAxiosGet.mockReset();
     mockAxiosGet.mockResolvedValue({ data: [] });
   });
@@ -77,16 +77,21 @@ describe('AccelerationApi on-demand polling', () => {
     expect(mockAxiosGet).toHaveBeenCalledTimes(1);
 
     now += 9000;
-    mockAxiosGet.mockResolvedValueOnce({ data: [makeAcceleration(txid, 12000)] });
+    mockAxiosGet.mockRejectedValueOnce(new Error('network'));
     await accelerationApi.$updateAccelerations();
     expect(mockAxiosGet).toHaveBeenCalledTimes(2);
+
+    now += 11000;
+    mockAxiosGet.mockResolvedValueOnce({ data: [makeAcceleration(txid, 12000)] });
+    await accelerationApi.$updateAccelerations();
+    expect(mockAxiosGet).toHaveBeenCalledTimes(3);
     expect(accelerationApi.getAccelerations()[txid]?.feeDelta).toBe(12000);
 
     now += 2000;
     accelerationApi.accelerationConfirmed();
     mockAxiosGet.mockResolvedValueOnce({ data: [] });
     await accelerationApi.$updateAccelerations();
-    expect(mockAxiosGet).toHaveBeenCalledTimes(3);
+    expect(mockAxiosGet).toHaveBeenCalledTimes(4);
     expect(accelerationApi.countMyAccelerationsWithStatus('done')).toBe(1);
   });
 

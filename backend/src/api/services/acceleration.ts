@@ -59,7 +59,7 @@ class AccelerationApi {
   private lastPing = Date.now();
   private lastPong = Date.now();
   private forcePoll = false;
-  private refreshRequested = false;
+  private refreshRequestedUntil = 0;
   private myAccelerations: Map<string, { status: MyAccelerationStatus, added: number, acceleration?: Acceleration }> = new Map();
 
   public constructor() {}
@@ -109,12 +109,12 @@ class AccelerationApi {
     if (!this.onDemandPollingEnabled || !TXID_REGEX.test(txid)) {
       return;
     }
+    const now = Date.now();
     const existing = this.myAccelerations.get(txid);
     if (existing?.status === 'accelerating') {
-      this.refreshRequested = true;
+      this.refreshRequestedUntil = now + ACCELERATION_EXPIRY_MS;
       return;
     }
-    const now = Date.now();
     this.pruneExpiredAccelerations(now);
     if (!existing && this.myAccelerations.size >= MAX_MY_ACCELERATIONS) {
       if (!this.evictOldestNonAccelerating()) {
@@ -165,14 +165,20 @@ class AccelerationApi {
     const now = Date.now();
     this.pruneExpiredAccelerations(now);
 
+    const refreshPending = this.refreshRequestedUntil > now;
+    if (!refreshPending && this.refreshRequestedUntil > 0) {
+      this.refreshRequestedUntil = 0;
+    }
+
     const shouldUpdate = this.forcePoll
-      || ((this.refreshRequested || this.countMyAccelerationsWithStatus('requested') > 0) && this.lastPoll < now - ON_DEMAND_REQUESTED_POLL_INTERVAL_MS)
+      || ((refreshPending || this.countMyAccelerationsWithStatus('requested') > 0) && this.lastPoll < now - ON_DEMAND_REQUESTED_POLL_INTERVAL_MS)
       || (this.countMyAccelerationsWithStatus('accelerating') > 0 && this.lastPoll < now - ON_DEMAND_ACCELERATING_POLL_INTERVAL_MS);
 
     // update accelerations if necessary
     if (shouldUpdate) {
+      const refreshDeadline = this.refreshRequestedUntil;
       this.forcePoll = false;
-      this.refreshRequested = false;
+      this.refreshRequestedUntil = 0;
       const accelerations = await this.$fetchAccelerations();
       this.lastPoll = Date.now();
       if (accelerations) {
@@ -190,6 +196,8 @@ class AccelerationApi {
             this.myAccelerations.set(txid, { status: 'done', added: Date.now(), acceleration });
           }
         }
+      } else if (refreshDeadline > this.lastPoll) {
+        this.refreshRequestedUntil = Math.max(this.refreshRequestedUntil, refreshDeadline);
       }
     }
 
