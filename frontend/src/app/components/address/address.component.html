@@ -348,6 +348,13 @@
       <fa-icon [icon]="['fas', 'code-fork']" [fixedWidth]="true"></fa-icon>
     </button>
     <app-address-labels *ngIf="!addressTypeInfo?.tapscript" [channel]="exampleChannel" [address]="addressTypeInfo" class="ms-1"></app-address-labels>
+    @if (pqsbFundedCount > 1) {
+      @if (pqbFundedCountIsLowerBound) {
+        <span class="pqsb-reuse-warning ms-1" role="img" tabindex="0" triggers="hover focus" i18n-ngbTooltip="address.pqsb-reuse-at-least" ngbTooltip="Funded at least {{ pqsbFundedCount }} times. PQSB locks are single-use: each extra spend exposes more one-time secrets." i18n-ariaLabel="address.pqsb-reuse-at-least" ariaLabel="Funded at least {{ pqsbFundedCount }} times. PQSB locks are single-use: each extra spend exposes more one-time secrets."><fa-icon [icon]="['fas', 'exclamation-triangle']" [fixedWidth]="true"></fa-icon></span>
+      } @else {
+        <span class="pqsb-reuse-warning ms-1" role="img" tabindex="0" triggers="hover focus" i18n-ngbTooltip="address.pqsb-reuse" ngbTooltip="Funded {{ pqsbFundedCount }} times. PQSB locks are single-use: each extra spend exposes more one-time secrets." i18n-ariaLabel="address.pqsb-reuse" ariaLabel="Funded {{ pqsbFundedCount }} times. PQSB locks are single-use: each extra spend exposes more one-time secrets."><fa-icon [icon]="['fas', 'exclamation-triangle']" [fixedWidth]="true"></fa-icon></span>
+      }
+    }
   </td>
 </ng-template>
 

@@ -818,7 +818,19 @@ export class AddressComponent implements OnInit, OnDestroy {
   }
 
   get pqbFundedCount(): number {
-    if (this.scriptScheme !== 'pqb-v1' || !this.chainStats || !this.mempoolStats) {
+    return this.scriptScheme === 'pqb-v1' ? this.fundedOutputCount() : 0;
+  }
+
+  get isPqsbLock(): boolean {
+    return this.scriptScheme === 'pqsb' || [...(this.addressTypeInfo?.scripts.values() ?? [])].some((script) => script.template?.type === 'pqsb');
+  }
+
+  get pqsbFundedCount(): number {
+    return this.isPqsbLock ? this.fundedOutputCount() : 0;
+  }
+
+  private fundedOutputCount(): number {
+    if (!this.chainStats || !this.mempoolStats) {
       return 0;
     }
     if (this.address?.electrum) {
