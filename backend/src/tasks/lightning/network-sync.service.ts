@@ -59,6 +59,7 @@ class NetworkSyncService {
     }
 
     nodesApi.invalidateNodesISPRanking();
+    nodesApi.invalidateNodesNetworksShare();
 
     setTimeout(() => { void this.$runTasks(); }, Math.max(1, (1000 * config.LIGHTNING.GRAPH_REFRESH_INTERVAL) - (Date.now() - taskStartTime)));
   }
