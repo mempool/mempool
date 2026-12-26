@@ -189,6 +189,8 @@ export class TransactionComponent implements OnInit, AfterViewInit, OnDestroy {
   private scrolledFragmentAnchor: string | null = null;
   private firstFragmentScroll = true;
 
+  debugVin: number | null = null;
+
   @ViewChild('txList')
   set txListSetter(component: TransactionsListComponent | undefined) {
     if (component) {
@@ -1076,6 +1078,32 @@ export class TransactionComponent implements OnInit, AfterViewInit, OnDestroy {
     return false;
   }
 
+  toggleScriptDebugger(vinIndex: number): void {
+    this.setDebugVin(this.debugVin === vinIndex ? null : vinIndex);
+  }
+
+  hideScriptDebugger(): void {
+    this.txList?.showDebuggedInput();
+    this.setDebugVin(null);
+  }
+
+  setDebugVin(vinIndex: number | null): void {
+    const params = new URLSearchParams(this.fragmentParams);
+    if (vinIndex === null) {
+      params.delete('debug');
+    } else {
+      params.set('vin', String(vinIndex));
+      params.delete('vout');
+      params.set('debug', 'true');
+    }
+    this.router.navigate([], {
+      relativeTo: this.route,
+      queryParamsHandling: 'merge',
+      fragment: this.formatFragment(params),
+      replaceUrl: true,
+    });
+  }
+
   resetTransaction() {
     this.firstLoad = false;
     this.firstFragmentScroll = this.fragmentAnchor !== null;
@@ -1212,6 +1240,7 @@ export class TransactionComponent implements OnInit, AfterViewInit, OnDestroy {
     const anchor = Array.from(this.fragmentParams.entries()).find(([, value]) => value === '')?.[0] || null;
     this.inputIndex = inputIndex;
     this.outputIndex = outputIndex;
+    this.debugVin = this.fragmentParams.has('debug') ? inputIndex : null;
     if (this.fragmentParams.has('accelerate')) {
       this.forceAccelerationSummary = true;
     }
