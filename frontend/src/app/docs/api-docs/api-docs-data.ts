@@ -2566,7 +2566,7 @@ export const restApiDocsData = [
     fragment: 'get-price',
     title: 'GET Price',
     description: {
-      default: 'Returns bitcoin latest price denominated in main currencies.'
+      default: 'Returns bitcoin latest price denominated in main currencies. When exchange rates are available, it also returns the price in currencies without a direct bitcoin market: each one is the <code>USD</code> price multiplied by the USD rate of that currency, rounded to the nearest whole number. A currency without a price is <code>-1</code>.'
     },
     urlString: '/v1/prices',
     showConditions: [''],
@@ -2607,7 +2607,7 @@ export const restApiDocsData = [
     fragment: 'get-historical-price',
     title: 'GET Historical Price',
     description: {
-      default: 'Returns bitcoin historical price denominated in main currencies. Available query parameters: <code>currency</code>, <code>timestamp</code>. If no parameter is provided, the full price history for all currencies is returned.'
+      default: '<p>Returns bitcoin historical price denominated in main currencies. Available query parameters: <code>currency</code>, <code>timestamp</code>. If no parameter is provided, the full price history for all currencies is returned.</p><p>With a <code>timestamp</code>, the latest price at or before that time is returned, and <code>time</code> is the time of that price. On mempool.space every server returns the same history:</p><ul><li>One price per hour since 2022-12-24</li><li>One price per day from 2022-05-01</li><li>One price per week from 2010-07-19</li></ul><p>Notes:</p><ul><li>A timestamp before 2010-07-19 returns no price, or <code>0</code> when a <code>currency</code> is given</li><li>A currency with no price at the matched time is <code>-1</code></li><li>Currencies without a direct bitcoin market are the <code>USD</code> price multiplied by the USD rate of that currency for the UTC day of the price, rounded to 2 decimals</li><li><code>exchangeRates</code> holds the current rates, not the ones of the matched time</li></ul>'
     },
     urlString: '/v1/historical-price?currency=EUR&timestamp=1500000000',
     showConditions: [''],

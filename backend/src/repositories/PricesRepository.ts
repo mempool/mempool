@@ -40,7 +40,9 @@ export interface ApiPrice {
   ZAR: number,
 }
 
-const ApiPriceFields = config.FIAT_PRICE.API_KEY ?
+export const hasAdditionalCurrencies = config.FIAT_PRICE.API_KEY || config.MEMPOOL_SERVICES.FIAT_PRICES;
+
+const ApiPriceFields = hasAdditionalCurrencies ?
     `
       UNIX_TIMESTAMP(time) as time,
       USD,
@@ -164,8 +166,8 @@ export const MAX_PRICES = {
   ZAR: 10000000000,
 };
 
-const MAIN_CURRENCIES = ['USD', 'EUR', 'GBP', 'CAD', 'CHF', 'AUD', 'JPY'];
-const ADDITIONAL_CURRENCIES = ['BGN', 'BRL', 'CNY', 'CZK', 'DKK', 'HKD', 'HRK', 'HUF', 'IDR', 'ILS', 'INR', 'ISK', 'KRW', 'MXN', 'MYR', 'NOK', 'NZD', 'PHP', 'PLN', 'RON', 'RUB', 'SEK', 'SGD', 'THB', 'TRY', 'ZAR'];
+export const MAIN_CURRENCIES = ['USD', 'EUR', 'GBP', 'CAD', 'CHF', 'AUD', 'JPY'];
+export const ADDITIONAL_CURRENCIES = ['BGN', 'BRL', 'CNY', 'CZK', 'DKK', 'HKD', 'HRK', 'HUF', 'IDR', 'ILS', 'INR', 'ISK', 'KRW', 'MXN', 'MYR', 'NOK', 'NZD', 'PHP', 'PLN', 'RON', 'RUB', 'SEK', 'SGD', 'THB', 'TRY', 'ZAR'];
 
 class PricesRepository {
   public async $savePrices(time: number, prices: ApiPrice): Promise<void> {
@@ -253,6 +255,43 @@ class PricesRepository {
       logger.err(`Cannot update prices in db. Reason: ` + (e instanceof Error ? e.message : e));
       throw e;
     }
+  }
+
+  /** @asyncUnsafe */
+  public async $getServicesRevision(): Promise<number> {
+    const [rows]: any[] = await DB.query(`SELECT number FROM state WHERE name = 'fiat_prices_revision'`);
+    return rows[0]?.number ?? 0;
+  }
+
+  /** @asyncUnsafe */
+  public async $setServicesRevision(revision: number): Promise<void> {
+    await DB.query(`
+      INSERT INTO state(name, number) VALUES ('fiat_prices_revision', ?)
+      ON DUPLICATE KEY UPDATE number = VALUES(number)`,
+      [revision]
+    );
+  }
+
+  /** @asyncUnsafe */
+  public async $saveServicesPrices(prices: { [field: string]: number }[]): Promise<void> {
+    const currencies = MAIN_CURRENCIES.concat(ADDITIONAL_CURRENCIES);
+    const rowPlaceholders = `(FROM_UNIXTIME(?)${', ?'.repeat(currencies.length)})`;
+    await DB.query(`
+      INSERT INTO prices(time, ${currencies.join(', ')})
+      VALUES ${prices.map(() => rowPlaceholders).join(', ')}
+      ON DUPLICATE KEY UPDATE ${currencies.map(currency => `${currency} = VALUES(${currency})`).join(', ')}`,
+      prices.flatMap(price => [price.time, ...currencies.map(currency => price[currency])])
+    );
+  }
+
+  /**
+   * Deletes every price and every block price link, so that the indexer links every block again
+   * @asyncUnsafe
+   */
+  public async $deleteAllPrices(): Promise<number> {
+    const [result]: any = await DB.query(`DELETE FROM prices`);
+    await DB.query(`DELETE FROM blocks_prices`);
+    return result.affectedRows;
   }
 
   /** @asyncUnsafe */
@@ -396,7 +435,7 @@ class PricesRepository {
 
       const computeFx = (usd: number, other: number): number => usd <= 0.05 ? 0 : Math.round(Math.max(other, 0) / usd * 100) / 100;
 
-      const exchangeRates: ExchangeRates = config.FIAT_PRICE.API_KEY ?
+      const exchangeRates: ExchangeRates = hasAdditionalCurrencies ?
         {
           USDEUR: computeFx(latestPrice.USD, latestPrice.EUR),
           USDGBP: computeFx(latestPrice.USD, latestPrice.GBP),
@@ -495,7 +534,7 @@ class PricesRepository {
       const computeFx = (usd: number, other: number): number =>
         usd <= 0 ? 0 : Math.round(Math.max(other, 0) / usd * 100) / 100;
 
-      const exchangeRates: ExchangeRates = config.FIAT_PRICE.API_KEY ?
+      const exchangeRates: ExchangeRates = hasAdditionalCurrencies ?
         {
           USDEUR: computeFx(latestPrice.USD, latestPrice.EUR),
           USDGBP: computeFx(latestPrice.USD, latestPrice.GBP),
