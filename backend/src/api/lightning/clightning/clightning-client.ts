@@ -124,8 +124,9 @@ export default class CLightningClient extends EventEmitter implements AbstractLi
   private reconnectTimeout;
   private reqcount: number;
   private client: Socket;
-  private rl: Interface;
+  private rl?: Interface;
   private clientConnectionPromise: Promise<unknown>;
+  private pendingCalls = new Map<string, { resolve: (result: any) => void, reject: (error: Error) => void }>();
 
   constructor(rpcPath = defaultRpcPath) {
     if (!path.isAbsolute(rpcPath)) {
@@ -163,18 +164,17 @@ export default class CLightningClient extends EventEmitter implements AbstractLi
         _self.reconnect();
       }
     );
-    this.rl = createInterface({ input: this.client }).on(
-      'error', () => {
-        _self.increaseWaitTime();
-        _self.reconnect();
-      }
-    );
 
     this.clientConnectionPromise = new Promise<void>(resolve => {
       _self.client.on('connect', () => {
         logger.info(`CLightning client connected`, logger.tags.ln);
         _self.reconnectWait = 1;
+        _self.createReader();
         resolve();
+      });
+
+      _self.client.on('close', () => {
+        _self.rejectPendingCalls();
       });
 
       _self.client.on('end', () => {
@@ -189,15 +189,51 @@ export default class CLightningClient extends EventEmitter implements AbstractLi
         _self.reconnect();
       });
     });
+  }
 
-    this.rl.on('line', line => {
-      line = line.trim();
-      if (!line) {
-        return;
-      }
-      const data = JSON.parse(line);
-      _self.emit('res:' + data.id, data);
+  private createReader(): void {
+    this.rl?.close();
+    this.rl = createInterface({ input: this.client });
+    this.rl.on('error', () => {
+      this.increaseWaitTime();
+      this.reconnect();
     });
+    this.rl.on('line', line => {
+      this.handleLine(line);
+    });
+  }
+
+  private handleLine(line: string): void {
+    line = line.trim();
+    if (!line) {
+      return;
+    }
+
+    let data;
+    try {
+      data = JSON.parse(line);
+    } catch (e) {
+      logger.err(`CLightning client received an invalid response: ${e instanceof Error ? e.message : e}`, logger.tags.ln);
+      return;
+    }
+
+    const pendingCall = this.pendingCalls.get(data.id);
+    if (!pendingCall) {
+      return;
+    }
+    this.pendingCalls.delete(data.id);
+    if (data.error == null) {
+      pendingCall.resolve(data.result);
+    } else {
+      pendingCall.reject(new LightningError(data.error));
+    }
+  }
+
+  private rejectPendingCalls(): void {
+    for (const { reject } of this.pendingCalls.values()) {
+      reject(new Error('CLightning client connection closed'));
+    }
+    this.pendingCalls.clear();
   }
 
   increaseWaitTime(): void {
@@ -239,13 +275,15 @@ export default class CLightningClient extends EventEmitter implements AbstractLi
     return this.clientConnectionPromise
       .then(() => new Promise((resolve, reject) => {
         // Wait for a response
-        this.once('res:' + callInt, res => res.error == null
-          ? resolve(res.result)
-          : reject(new LightningError(res.error))
-        );
+        _self.pendingCalls.set(sendObj.id, { resolve, reject });
 
         // Send the command
-        _self.client.write(JSON.stringify(sendObj));
+        _self.client.write(JSON.stringify(sendObj), error => {
+          if (error) {
+            _self.pendingCalls.delete(sendObj.id);
+            reject(error);
+          }
+        });
       }));
   }
 
