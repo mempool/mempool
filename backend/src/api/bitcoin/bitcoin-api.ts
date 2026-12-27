@@ -116,8 +116,10 @@ class BitcoinApi implements AbstractBitcoinApi {
   async $getTxsForBlock(hash: string, fallbackToCore = false): Promise<IEsploraApi.Transaction[]> {
     const verboseBlock: IBitcoinApi.VerboseBlock = await this.bitcoindClient.getBlock(hash, Common.isLiquid() ? 2 : 3);
     const transactions: IEsploraApi.Transaction[] = [];
+    const prevoutCache = { vouts: new Map<string, IEsploraApi.Vout[] | null>(), noTxIndex: false };
     for (const tx of verboseBlock.tx) {
-      const converted = await this.$convertTransaction(tx, true, false, verboseBlock.confirmations === -1);
+      const converted = await this.$convertTransaction(tx, true, false, verboseBlock.confirmations === -1, prevoutCache);
+      prevoutCache.vouts.set(converted.txid, converted.vout);
       converted.status = {
         confirmed: true,
         block_height: verboseBlock.height,
@@ -326,7 +328,13 @@ class BitcoinApi implements AbstractBitcoinApi {
   }
 
   /** @asyncUnsafe */
-  protected async $convertTransaction(transaction: IBitcoinApi.Transaction, addPrevout: boolean, lazyPrevouts = false, allowMissingPrevouts = false): Promise<IEsploraApi.Transaction> {
+  protected async $convertTransaction(
+    transaction: IBitcoinApi.Transaction,
+    addPrevout: boolean,
+    lazyPrevouts = false,
+    allowMissingPrevouts = false,
+    prevoutCache?: { vouts: Map<string, IEsploraApi.Vout[] | null>; noTxIndex: boolean }
+  ): Promise<IEsploraApi.Transaction> {
     let esploraTransaction: IEsploraApi.Transaction = {
       txid: transaction.txid,
       version: transaction.version,
@@ -371,7 +379,7 @@ class BitcoinApi implements AbstractBitcoinApi {
 
     if (addPrevout) {
       try {
-        esploraTransaction = await this.$calculateFeeFromInputs(esploraTransaction, false, lazyPrevouts);
+        esploraTransaction = await this.$calculateFeeFromInputs(esploraTransaction, false, lazyPrevouts, prevoutCache);
       } catch (e) {
         if (!allowMissingPrevouts) {
           throw e;
@@ -475,21 +483,54 @@ class BitcoinApi implements AbstractBitcoinApi {
 
 
   /** @asyncUnsafe */
-  private async $calculateFeeFromInputs(transaction: IEsploraApi.Transaction, addPrevout: boolean, lazyPrevouts: boolean): Promise<IEsploraApi.Transaction> {
+  private async $calculateFeeFromInputs(
+    transaction: IEsploraApi.Transaction,
+    addPrevout: boolean,
+    lazyPrevouts: boolean,
+    prevoutCache?: { vouts: Map<string, IEsploraApi.Vout[] | null>; noTxIndex: boolean }
+  ): Promise<IEsploraApi.Transaction> {
     if (transaction.vin[0].is_coinbase) {
       transaction.fee = 0;
       return transaction;
     }
     let totalIn = 0;
+    const cache = prevoutCache ?? { vouts: new Map<string, IEsploraApi.Vout[] | null>(), noTxIndex: false };
+    const mempoolTxs = mempool.getMempool();
 
     for (let i = 0; i < transaction.vin.length; i++) {
       if (lazyPrevouts && i > 12) {
         transaction.vin[i].lazy = true;
         continue;
       }
-      const prevout = transaction.vin[i].prevout ?? (await this.$getRawTransaction(transaction.vin[i].txid, false, false)).vout[transaction.vin[i].vout];
-      transaction.vin[i].prevout = prevout;
-      transactionUtils.addInnerScriptsToVin(transaction.vin[i]);
+      const vin = transaction.vin[i];
+      let prevout = vin.prevout;
+      if (!prevout) {
+        let parentVouts = cache.vouts.get(vin.txid);
+        if (parentVouts === undefined) {
+          parentVouts = mempoolTxs[vin.txid]?.vout;
+          if (!parentVouts) {
+            if (cache.noTxIndex) {
+              throw new Error('txindex unavailable');
+            }
+            try {
+              parentVouts = (await this.$getRawTransaction(vin.txid, false, false)).vout;
+            } catch (e) {
+              if (e instanceof Error && e.message.includes('Use -txindex')) {
+                cache.noTxIndex = true;
+              }
+              cache.vouts.set(vin.txid, null);
+              throw e;
+            }
+          }
+          cache.vouts.set(vin.txid, parentVouts);
+        }
+        if (!parentVouts || !parentVouts[vin.vout]) {
+          throw new Error(`Missing prevout ${vin.txid}:${vin.vout}`);
+        }
+        prevout = parentVouts[vin.vout];
+      }
+      vin.prevout = prevout;
+      transactionUtils.addInnerScriptsToVin(vin);
       totalIn += prevout.value;
     }
     if (lazyPrevouts && transaction.vin.length > 12) {
