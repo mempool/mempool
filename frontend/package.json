@@ -80,7 +80,7 @@
     "@noble/hashes": "2.4.0",
     "@noble/secp256k1": "^3.2.0",
     "@scure/base": "2.4.0",
-    "@scure/bip32": "2.4.0",
+    "@scure/bip32": "2.5.0",
     "@scure/btc-signer": "2.4.1",
     "@types/qrcode": "~1.5.0",
     "bootstrap": "~5.3.8",
