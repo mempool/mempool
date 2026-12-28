@@ -8,6 +8,26 @@ export function isMobile(): boolean {
   return (window.innerWidth <= 767.98);
 }
 
+export function isMac(): boolean {
+  return /mac|iphone|ipad/i.test(navigator.platform);
+}
+
+export async function copyToClipboard(text: string): Promise<void> {
+  if (navigator.clipboard) {
+    await navigator.clipboard.writeText(text);
+  } else {
+    // Use the 'out of viewport hidden text area' trick on non-secure contexts
+    const textarea = document.createElement('textarea');
+    textarea.value = text;
+    textarea.style.opacity = '0';
+    textarea.setAttribute('readonly', 'true'); // Don't trigger keyboard on mobile
+    document.body.appendChild(textarea);
+    textarea.select();
+    document.execCommand('copy');
+    textarea.remove();
+  }
+}
+
 export function isServicesMenuPage(url: string): boolean {
   return url.includes('/services/') && !url.includes('/services/admin/serverstats') && !url.includes('/services/admin/analytics');
 }

@@ -1660,6 +1660,26 @@ form label:not(.form-check-label):not(.btn) {
   margin-bottom: 0.5rem;
 }
 
+.modal.command-palette.fade .modal-dialog {
+  max-width: calc(640px + 2rem);
+  margin: 96px auto 0;
+  padding: 0 1rem;
+  transition: none;
+  transform: none;
+}
+
+.command-palette .modal-content {
+  background: var(--bg);
+  border: 0;
+  border-radius: 0.25rem;
+  box-shadow: 0 0 0 1px var(--border-subtle), 1px 1px 10px rgba(0, 0, 0, 0.5);
+}
+
+.modal-backdrop.command-palette-backdrop {
+  --bs-backdrop-bg: var(--active-bg);
+  --bs-backdrop-opacity: 0.7;
+}
+
 // Angular date picker
 .ngb-dp-header, .ngb-dp-week {
   background-color: var(--bg) !important;
