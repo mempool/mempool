@@ -55,6 +55,33 @@
   }
 }
 
+.hash-digits {
+  display: block;
+  direction: ltr;
+  font-family: var(--bs-font-monospace);
+  font-size: 13px;
+  line-height: 22px;
+  white-space: normal;
+  word-break: break-all;
+  @media (min-width: 992px) {
+    display: inline-block;
+    width: calc(32ch + 4px);
+    font-size: 14px;
+    line-height: 24px;
+  }
+
+  .leading-digits {
+    color: var(--transparent-fg);
+  }
+
+  .deciding-digit {
+    border-radius: 2px;
+    background: var(--tertiary);
+    color: var(--fg);
+    font-weight: bold;
+  }
+}
+
 .audit-col {
   max-width: 50%;
 

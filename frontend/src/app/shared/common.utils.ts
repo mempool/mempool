@@ -241,6 +241,22 @@ export function handleDemoRedirect(route: ActivatedRoute, router: Router) {
   );
 }
 
+export function bitsToTarget(bits: number): string {
+  const exponent = bits >>> 24;
+  const mantissa = bits & 0x800000 ? 0n : BigInt(bits & 0x7fffff);
+  const target = exponent <= 3 ? mantissa >> BigInt(8 * (3 - exponent)) : mantissa << BigInt(8 * (exponent - 3));
+  return target.toString(16).padStart(64, '0');
+}
+
+export function getFirstDifference(a: string, b: string): number {
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) {
+      return i;
+    }
+  }
+  return -1;
+}
+
 // https://stackoverflow.com/a/60467595
 export function md5(inputString): string {
     const hc='0123456789abcdef';
