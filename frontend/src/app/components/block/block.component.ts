@@ -12,7 +12,7 @@ import { Acceleration, BlockAudit, BlockExtended, TransactionStripped } from '@i
 import { ApiService } from '@app/services/api.service';
 import { BlockOverviewGraphComponent } from '@components/block-overview-graph/block-overview-graph.component';
 import { detectWebGL } from '@app/shared/graphs.utils';
-import { seoDescriptionNetwork, isMobile } from '@app/shared/common.utils';
+import { seoDescriptionNetwork, isMobile, bitsToTarget, getFirstDifference } from '@app/shared/common.utils';
 import { PriceService, Price } from '@app/services/price.service';
 import { CacheService } from '@app/services/cache.service';
 import { ServicesApiServices } from '@app/services/services-api.service';
@@ -46,6 +46,8 @@ interface ComparisonStats {
 export class BlockComponent implements OnInit, OnDestroy {
   network = '';
   block: BlockExtended;
+  target: string | null = null;
+  firstDifference = -1;
   blockAudit: BlockAudit = undefined;
   blockHeight: number;
   lastBlockHeight: number;
@@ -274,6 +276,8 @@ export class BlockComponent implements OnInit, OnDestroy {
         }
         this.updateAuditAvailableFromBlockHeight(block.height);
         this.block = block;
+        this.target = block.bits ? bitsToTarget(block.bits) : null;
+        this.firstDifference = this.target ? getFirstDifference(block.id, this.target) : -1;
         this.blockHash = block.id;
         if (block.extras) {
           block.extras.minFee = this.getMinBlockFee(block);

@@ -345,18 +345,28 @@
           <div class="col-sm">
             <table class="table table-borderless table-striped">
               <tbody>
-                <tr>
-                  <td class="td-width" i18n="transaction.version">Version</td>
-                  <td>{{ block.version | decimal2hex }} <span *ngIf="displayTaprootStatus() && hasTaproot(block.version)" class="badge bg-success ms-1" i18n="tx-features.tag.taproot|Taproot">Taproot</span></td>
-                </tr>
-                <tr *ngIf="network !== 'liquid' && network !== 'liquidtestnet'">
-                  <td i18n="block.bits">Bits</td>
-                  <td>{{ block.bits | decimal2hex }}</td>
-                </tr>
-                <tr>
-                  <td i18n="block.merkle-root">Merkle root</td>
-                  <td><p class="break-all">{{ block.merkle_root }}</p></td>
-                </tr>
+                @if (network === 'liquid' || network === 'liquidtestnet') {
+                  <ng-container *ngTemplateOutlet="versionRow"></ng-container>
+                  <tr>
+                    <td i18n="block.merkle-root">Merkle root</td>
+                    <td><p class="break-all">{{ block.merkle_root }}</p></td>
+                  </tr>
+                } @else {
+                  <tr>
+                    <td class="td-width" i18n="block.hash">Hash</td>
+                    <td><ng-container *ngTemplateOutlet="hashDigits; context: { $implicit: block.id, highlight: firstDifference }"></ng-container></td>
+                  </tr>
+                  @if (target) {
+                    <tr>
+                      <td i18n="block.target">Target</td>
+                      <td><ng-container *ngTemplateOutlet="hashDigits; context: { $implicit: target, highlight: firstDifference }"></ng-container></td>
+                    </tr>
+                  }
+                  <tr>
+                    <td i18n="block.merkle-root">Merkle root</td>
+                    <td><ng-container *ngTemplateOutlet="hashDigits; context: { $implicit: block.merkle_root, highlight: -1 }"></ng-container></td>
+                  </tr>
+                }
               </tbody>
             </table>
           </div>
@@ -364,8 +374,13 @@
             <table class="table table-borderless table-striped">
               <tbody>
                 <tr *ngIf="isMobile"></tr>
+                <ng-container *ngTemplateOutlet="versionRow"></ng-container>
                 <tr>
-                  <td class="td-width" i18n="block.difficulty">Difficulty</td>
+                  <td class="td-width" i18n="block.bits">Bits</td>
+                  <td>{{ block.bits | decimal2hex }}</td>
+                </tr>
+                <tr>
+                  <td i18n="block.difficulty">Difficulty</td>
                   <td>{{ block.difficulty }}</td>
                 </tr>
                 <tr>
@@ -465,6 +480,23 @@
   </ng-template>
 
 </div>
+
+<ng-template #versionRow>
+  <tr>
+    <td class="td-width" i18n="transaction.version">Version</td>
+    <td>{{ block.version | decimal2hex }} <span *ngIf="displayTaprootStatus() && hasTaproot(block.version)" class="badge bg-success ms-1" i18n="tx-features.tag.taproot|Taproot">Taproot</span></td>
+  </tr>
+</ng-template>
+
+<ng-template #hashDigits let-hash let-highlight="highlight">
+  <span class="hash-digits">
+    @if (highlight >= 0) {
+      <span class="leading-digits">{{ hash.slice(0, highlight) }}</span><span class="deciding-digit">{{ hash[highlight] }}</span>{{ hash.slice(highlight + 1) }}
+    } @else {
+      {{ hash }}
+    }
+  </span>
+</ng-template>
 
 <ng-template #emptyBlockInfo let-emptyBlock>
   @if (network === '' && emptyBlock && emptyBlock.height > 100000 && emptyBlock.tx_count <= 1) {
