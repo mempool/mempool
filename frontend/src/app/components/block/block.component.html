@@ -56,11 +56,11 @@
               </tr>
               <tr>
                 <td i18n="block.size">Size</td>
-                <td><span [innerHTML]="'&lrm;' + (block.size | bytes: 2)" [ngbTooltip]="block.size >= 1000 ? '&lrm;' + (block.size | number) + ' B' : null"></span></td>
+                <td><span [innerHTML]="'&lrm;' + (block.size | bytes: 2)" [ngbTooltip]="block.size >= 1000 ? '&lrm;' + (block.size | number) + ' B' : null" [attr.tabindex]="block.size >= 1000 ? 0 : null" triggers="hover focus"></span></td>
               </tr>
               <tr>
                 <td i18n="block.weight">Weight</td>
-                <td><span [innerHTML]="'&lrm;' + (block.weight | wuBytes: 2)" [ngbTooltip]="block.weight >= 1000 ? '&lrm;' + (block.weight | number) + ' WU' : null"></span></td>
+                <td><span [innerHTML]="'&lrm;' + (block.weight | wuBytes: 2)" [ngbTooltip]="block.weight >= 1000 ? '&lrm;' + (block.weight | number) + ' WU' : null" [attr.tabindex]="block.weight >= 1000 ? 0 : null" triggers="hover focus"></span></td>
               </tr>
               <tr *ngIf="auditAvailable">
                 <td><ng-container i18n="latest-blocks.health">Health</ng-container><a class="info-link" [routerLink]="['/docs/faq' | relativeUrl ]" fragment="what-is-block-health"><fa-icon [icon]="['fas', 'info-circle']" [fixedWidth]="true"></fa-icon></a></td>
