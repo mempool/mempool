@@ -84,6 +84,7 @@ export class CommandPaletteComponent implements OnInit, OnDestroy {
   private rawTransaction: string | null = null;
   private shortenString = new ShortenStringPipe();
   private subscriptions = new Subscription();
+  private openingSubscription: Subscription | undefined;
   private closeTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(
@@ -210,6 +211,7 @@ export class CommandPaletteComponent implements OnInit, OnDestroy {
   ngOnDestroy(): void {
     clearTimeout(this.closeTimer);
     this.subscriptions.unsubscribe();
+    this.openingSubscription?.unsubscribe();
   }
 
   private move(step: number): void {
@@ -247,7 +249,8 @@ export class CommandPaletteComponent implements OnInit, OnDestroy {
   private openSearch(searchText: string): void {
     this.error = '';
     this.openingSearch = searchText;
-    this.subscriptions.add((this.liquidTarget$ || this.searchService.resolve$(searchText)).subscribe((target) => {
+    this.openingSubscription?.unsubscribe();
+    this.openingSubscription = (this.liquidTarget$ || this.searchService.resolve$(searchText)).subscribe((target) => {
       if (target) {
         this.activeModal.close(this.getUrl(target.url, target.id));
       } else {
@@ -255,7 +258,7 @@ export class CommandPaletteComponent implements OnInit, OnDestroy {
         this.error = $localize`:command-palette.open-error:Could not find a page for this search. Try again.`;
         this.cd.markForCheck();
       }
-    }));
+    });
   }
 
   private getRawTransaction(text: string): string | null {
