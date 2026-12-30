@@ -90,7 +90,7 @@
     "qrcode": "1.5.1",
     "rxjs": "~7.8.1",
     "tslib": "~2.9.1",
-    "zone.js": "~0.15.1"
+    "zone.js": "~0.16.4"
   },
   "devDependencies": {
     "@angular/compiler-cli": "^20.3.36",
