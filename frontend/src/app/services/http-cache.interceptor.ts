@@ -19,9 +19,9 @@ export class HttpCacheInterceptor implements HttpInterceptor {
 
       const { response, headers } = this.transferState.get<any>(makeStateKey(request.url), null) || {};
       if (response) {
-        const httpHeaders = new HttpHeaders();
+        let httpHeaders = new HttpHeaders();
         for (const [k,v] of Object.entries(headers)) {
-          httpHeaders.set(k,v as string[]);
+          httpHeaders = httpHeaders.set(k,v as string[]);
         }
         const modifiedResponse = new HttpResponse<any>({
           headers: httpHeaders,
