@@ -581,12 +581,33 @@ class BitcoinRoutes {
     }
   }
 
+  private getBlocksCacheDuration(height: number | undefined, returnedBlocks: { height: number; timestamp: number }[]): number {
+    if (height === undefined || isNaN(height) || !returnedBlocks.length) {
+      return 60;
+    }
+    const tip = blocks.getCurrentBlockHeight();
+    if (returnedBlocks[0].height !== height || height > tip - 144) {
+      return 60;
+    }
+    const blockAge = Date.now() / 1000 - returnedBlocks[0].timestamp;
+    const day = 24 * 3600;
+    if (blockAge > 365 * day) {
+      return 30 * day;
+    } else if (blockAge > 30 * day) {
+      return 10 * day;
+    } else {
+      return 600;
+    }
+  }
+
   private async getBlocks(req: Request, res: Response) {
     try {
       if (['mainnet', 'testnet', 'signet', 'testnet4', 'regtest'].includes(config.MEMPOOL.NETWORK)) { // Bitcoin
         const height = req.params.height === undefined ? undefined : parseInt(req.params.height, 10);
-        res.setHeader('Expires', new Date(Date.now() + 1000 * 60).toUTCString());
-        res.json(await blocks.$getBlocks(height, 15));
+        const result = await blocks.$getBlocks(height, 15);
+        const cacheDuration = this.getBlocksCacheDuration(height, result);
+        res.setHeader('Expires', new Date(Date.now() + 1000 * cacheDuration).toUTCString());
+        res.json(result);
       } else { // Liquid
         return await this.getLegacyBlocks(req, res);
       }
@@ -713,7 +734,9 @@ class BitcoinRoutes {
         }
       }
 
-      res.setHeader('Expires', new Date(Date.now() + 1000 * 60).toUTCString());
+      const requestedHeight = req.params.height === undefined ? undefined : parseInt(req.params.height, 10);
+      const cacheDuration = this.getBlocksCacheDuration(requestedHeight, returnBlocks);
+      res.setHeader('Expires', new Date(Date.now() + 1000 * cacheDuration).toUTCString());
       res.json(returnBlocks);
     } catch (e) {
       handleError(req, res, 500, 'Failed to get blocks');
