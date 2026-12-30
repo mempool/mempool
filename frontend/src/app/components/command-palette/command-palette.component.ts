@@ -15,6 +15,7 @@ import { copyToClipboard, isMac } from '@app/shared/common.utils';
 import { RelativeUrlPipe } from '@app/shared/pipes/relative-url/relative-url.pipe';
 import { ShortenStringPipe } from '@app/shared/pipes/shorten-string-pipe/shorten-string.pipe';
 import { Network, findOtherNetworks, getTargetUrl, needBaseModuleChange } from '@app/shared/regex.utils';
+import { decodeRawTransaction } from '@app/shared/transaction.utils';
 
 interface PaletteItem {
   label: string;
@@ -48,6 +49,7 @@ interface LightningResults {
 
 const MAX_RESULTS = 5;
 const MAX_COMMANDS = 3;
+const MAX_SEARCH_LENGTH = 130;
 
 @Component({
   selector: 'app-command-palette',
@@ -79,6 +81,7 @@ export class CommandPaletteComponent implements OnInit, OnDestroy {
   private text$ = new BehaviorSubject<string>('');
   private pools$ = new BehaviorSubject<SearchPool[]>([]);
   private liquidTarget$: Observable<SearchTarget | null> | null = null;
+  private rawTransaction: string | null = null;
   private shortenString = new ShortenStringPipe();
   private subscriptions = new Subscription();
   private closeTimer: ReturnType<typeof setTimeout> | undefined;
@@ -108,12 +111,14 @@ export class CommandPaletteComponent implements OnInit, OnDestroy {
       tap(([text]) => {
         const isLiquidHash = this.env.BASE_MODULE === 'liquid' && this.searchService.match(text).txId;
         this.liquidTarget$ = isLiquidHash ? this.searchService.resolve$(text).pipe(shareReplay(1)) : null;
+        this.rawTransaction = this.getRawTransaction(text);
       }),
-      switchMap(([text, walletAvailable]) => combineLatest([
+      map(([text, walletAvailable]) => ({ text, walletAvailable, isSearchable: text.length > 0 && text.length <= MAX_SEARCH_LENGTH })),
+      switchMap(({ text, walletAvailable, isSearchable }) => combineLatest([
         text ? this.pools$ : of([]),
-        text ? this.delayRequest$(this.electrsApiService.getAddressesByPrefix$(text).pipe(catchError(() => of([])))) : of([]),
-        text ? this.delayRequest$(this.searchLightning$(text)) : of<LightningResults>({ nodes: [], channels: [] }),
-        text ? this.delayRequest$(this.searchService.getLiquidAssetSearch$(text)) : of([]),
+        isSearchable ? this.delayRequest$(this.electrsApiService.getAddressesByPrefix$(text).pipe(catchError(() => of([])))) : of([]),
+        isSearchable ? this.delayRequest$(this.searchLightning$(text)) : of<LightningResults>({ nodes: [], channels: [] }),
+        isSearchable ? this.delayRequest$(this.searchService.getLiquidAssetSearch$(text)) : of([]),
         this.liquidTarget$ ? this.liquidTarget$.pipe(startWith(null)) : of(undefined),
         this.getPageChanges$(),
       ]).pipe(
@@ -253,6 +258,15 @@ export class CommandPaletteComponent implements OnInit, OnDestroy {
     }));
   }
 
+  private getRawTransaction(text: string): string | null {
+    try {
+      const { hex, psbt } = decodeRawTransaction(text, this.stateService.network);
+      return psbt || hex;
+    } catch {
+      return null;
+    }
+  }
+
   private getPageChanges$(): Observable<unknown> {
     return merge(
       this.stateService.chainTip$,
@@ -350,6 +364,10 @@ export class CommandPaletteComponent implements OnInit, OnDestroy {
   }
 
   private getExactMatch(text: string, liquidAssets: any[], liquidTarget: SearchTarget | null | undefined): PaletteGroup | null {
+    if (this.rawTransaction) {
+      const url = this.router.createUrlTree([this.relativeUrlPipe.transform('/tx/preview')], { fragment: 'tx=' + this.rawTransaction }).toString();
+      return { title: $localize`:shared.transaction:Transaction`, items: [{ label: $localize`:@@d7f92e6fe26fba6fff568cbdae5db4a5c8c6a55c:Preview Transaction`, url }] };
+    }
     const match = this.searchService.match(text);
     const label = this.getGoToLabel(text);
     if (match.blockHeight) {
