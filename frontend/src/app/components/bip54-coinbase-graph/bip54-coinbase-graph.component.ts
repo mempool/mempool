@@ -2,8 +2,8 @@ import { ChangeDetectionStrategy, Component, HostBinding, NgZone, OnDestroy, OnI
 import { UntypedFormBuilder, UntypedFormGroup } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 import { EChartsOption, PieSeriesOption, echarts } from '@app/graphs/echarts';
-import { merge, Observable, Subscription } from 'rxjs';
-import { map, startWith, switchMap, shareReplay, tap } from 'rxjs/operators';
+import { merge, Observable, of, Subscription } from 'rxjs';
+import { catchError, map, startWith, switchMap, shareReplay, tap } from 'rxjs/operators';
 import { SeoService } from '@app/services/seo.service';
 import { StorageService } from '@app/services/storage.service';
 import { MiningService, MiningStats } from '@app/services/mining.service';
@@ -39,6 +39,7 @@ export class Bip54CoinbaseGraphComponent implements OnInit, OnDestroy {
   radioGroupForm: UntypedFormGroup;
 
   isLoading = true;
+  loadError = false;
   bip54DataAvailable = true;
   bip54Pending = false;
   // the chart's pool slices only take a mouse, so the same pools are listed as links too
@@ -57,7 +58,9 @@ export class Bip54CoinbaseGraphComponent implements OnInit, OnDestroy {
   readonly adoptedLabel = $localize`:@@mining.bip54-adopted:BIP-54 adopted`;
   readonly notAdoptedLabel = $localize`:@@mining.bip54-not-adopted:BIP-54 not adopted`;
 
-  miningStatsObservable$: Observable<MiningStats>;
+  miningStatsObservable$: Observable<Pick<MiningStats, 'totalBlockCount'>>;
+  // decides which timespans are offered: all of them until a request tells how many blocks there are
+  private lastStats: Pick<MiningStats, 'totalBlockCount'> = { totalBlockCount: Infinity };
   private fragmentSubscription: Subscription;
 
   constructor(
@@ -97,6 +100,7 @@ export class Bip54CoinbaseGraphComponent implements OnInit, OnDestroy {
           startWith(this.radioGroupForm.controls.dateSpan.value), // (trigger when the page loads)
           tap((value) => {
             this.isLoading = true;
+            this.loadError = false;
             this.timespan = value;
             this.storageService.setValue('miningWindowPreference', value);
             this.miningWindowPreference = value;
@@ -109,11 +113,25 @@ export class Bip54CoinbaseGraphComponent implements OnInit, OnDestroy {
     )
       .pipe(
         switchMap((timespan) => {
-          return this.miningService.getMiningStats(timespan);
-        }),
-        tap(data => {
-          this.isLoading = false;
-          this.prepareChartOptions(data);
+          return this.miningService.getMiningStats(timespan).pipe(
+            tap(data => {
+              this.prepareChartOptions(data);
+              this.lastStats = data;
+              this.isLoading = false;
+              this.loadError = false;
+            }),
+            // caught in here so the outer stream survives and the next timespan or block retries
+            catchError(() => {
+              // a failed refresh keeps the chart, which still shows the selected timespan
+              if (this.isLoading) {
+                this.isLoading = false;
+                this.loadError = true;
+                this.chartOptions = {};
+                this.tablePools = [];
+              }
+              return of(this.lastStats);
+            }),
+          );
         }),
         shareReplay({ bufferSize: 1, refCount: true })
       );

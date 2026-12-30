@@ -5,7 +5,7 @@
   <div class="card-header">
     <div class="d-flex d-md-table-cell align-items-baseline">
       <span i18n="mining.bip54-coinbase">BIP-54 Coinbase Adoption</span>
-      <button class="btn p-0 ps-2" style="margin: 0 0 4px 0px" *ngIf="bip54DataAvailable && !bip54Pending" (click)="onSaveChart()" aria-label="Download chart" i18n-aria-label="graphs.download-chart">
+      <button class="btn p-0 ps-2" style="margin: 0 0 4px 0px" *ngIf="bip54DataAvailable && !bip54Pending && !loadError" (click)="onSaveChart()" aria-label="Download chart" i18n-aria-label="graphs.download-chart">
         <fa-icon [icon]="['fas', 'download']" [fixedWidth]="true"></fa-icon>
       </button>
     </div>
@@ -54,18 +54,22 @@
   </div>
 
   <div class="container pb-lg-0">
-    <ng-container *ngIf="bip54DataAvailable && !bip54Pending">
+    <ng-container *ngIf="bip54DataAvailable && !bip54Pending && !loadError">
       <div class="chart" *browserOnly [style]="{ opacity: isLoading ? 0.5 : 1 }" echarts [initOpts]="chartInitOptions" [options]="chartOptions"
         (chartInit)="onChartInit($event)">
       </div>
     </ng-container>
 
-    <div class="text-center unavailable" *ngIf="!bip54DataAvailable" i18n="mining.bip54-unavailable">
+    <div class="text-center unavailable" *ngIf="!bip54DataAvailable && !loadError" i18n="mining.bip54-unavailable">
       BIP-54 adoption data is not available from this backend.
     </div>
 
-    <div class="text-center unavailable" *ngIf="bip54Pending" data-cy="bip54-pending" i18n="mining.bip54-pending">
+    <div class="text-center unavailable" *ngIf="bip54Pending && !loadError" data-cy="bip54-pending" i18n="mining.bip54-pending">
       BIP-54 adoption data is still being indexed.
+    </div>
+
+    <div class="text-center unavailable" *ngIf="loadError" i18n="error.general-loading-data">
+      Error loading data.
     </div>
 
     <table *ngIf="tablePools.length" class="table table-borderless text-center pools-table" data-cy="bip54-pools-table" [style]="{ opacity: isLoading ? 0.5 : 1 }">
