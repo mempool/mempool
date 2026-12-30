@@ -163,7 +163,6 @@ export class StateService {
   env: Env;
   latestBlockHeight = -1;
   blocks: BlockExtended[] = [];
-  viewedBlock: BlockExtended | null = null;
   mempoolSequence: number;
   mempoolBlockState: { block: number, transactions: { [txid: string]: TransactionStripped} };
 
@@ -219,6 +218,7 @@ export class StateService {
   isTabHidden$: Observable<boolean>;
 
   markBlock$ = new BehaviorSubject<MarkBlockState>({});
+  viewedBlock$ = new BehaviorSubject<BlockExtended | null>(null);
   keyNavigation$ = new Subject<KeyboardEvent>();
   searchText$ = new BehaviorSubject<string>('');
 

@@ -274,7 +274,7 @@ export class BlockComponent implements OnInit, OnDestroy {
         }
         this.updateAuditAvailableFromBlockHeight(block.height);
         this.block = block;
-        this.stateService.viewedBlock = block;
+        this.stateService.viewedBlock$.next(block);
         this.blockHash = block.id;
         if (block.extras) {
           block.extras.minFee = this.getMinBlockFee(block);

@@ -108,6 +108,11 @@ kbd {
   white-space: nowrap;
 }
 
+.spinner-border {
+  flex-shrink: 0;
+  color: var(--grey);
+}
+
 .message {
   padding: 8px 20px;
   color: var(--transparent-fg);

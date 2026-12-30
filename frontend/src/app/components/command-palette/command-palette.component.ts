@@ -2,7 +2,7 @@ import { Location } from '@angular/common';
 import { ChangeDetectionStrategy, ChangeDetectorRef, Component, ElementRef, HostListener, OnDestroy, OnInit, ViewChild } from '@angular/core';
 import { NavigationStart, Router } from '@angular/router';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
-import { BehaviorSubject, Observable, Subscription, combineLatest, of, timer } from 'rxjs';
+import { BehaviorSubject, Observable, Subscription, combineLatest, merge, of, timer } from 'rxjs';
 import { catchError, distinctUntilChanged, filter, map, shareReplay, startWith, switchMap, tap } from 'rxjs/operators';
 import { ApiService } from '@app/services/api.service';
 import { ElectrsApiService } from '@app/services/electrs-api.service';
@@ -69,6 +69,7 @@ export class CommandPaletteComponent implements OnInit, OnDestroy {
   items: PaletteItem[] = [];
   activeItem: PaletteItem | undefined;
   copiedItem: PaletteItem | undefined;
+  openingSearch = '';
   loadingLightning = false;
   pending = false;
   error = '';
@@ -76,6 +77,7 @@ export class CommandPaletteComponent implements OnInit, OnDestroy {
 
   private env: Env = this.stateService.env;
   private text$ = new BehaviorSubject<string>('');
+  private pools$ = new BehaviorSubject<SearchPool[]>([]);
   private liquidTarget$: Observable<SearchTarget | null> | null = null;
   private shortenString = new ShortenStringPipe();
   private subscriptions = new Subscription();
@@ -97,6 +99,8 @@ export class CommandPaletteComponent implements OnInit, OnDestroy {
   ) { }
 
   ngOnInit(): void {
+    this.subscriptions.add(this.searchService.getMiningPools$().subscribe((pools) => this.pools$.next(pools)));
+
     this.subscriptions.add(combineLatest([
       this.text$.pipe(distinctUntilChanged()),
       this.walletAccessService.walletAvailable$.pipe(startWith(false)),
@@ -106,11 +110,12 @@ export class CommandPaletteComponent implements OnInit, OnDestroy {
         this.liquidTarget$ = isLiquidHash ? this.searchService.resolve$(text).pipe(shareReplay(1)) : null;
       }),
       switchMap(([text, walletAvailable]) => combineLatest([
-        text ? this.searchService.getMiningPools$().pipe(startWith([])) : of([]),
+        text ? this.pools$ : of([]),
         text ? this.delayRequest$(this.electrsApiService.getAddressesByPrefix$(text).pipe(catchError(() => of([])))) : of([]),
         text ? this.delayRequest$(this.searchLightning$(text)) : of<LightningResults>({ nodes: [], channels: [] }),
         text ? this.delayRequest$(this.searchService.getLiquidAssetSearch$(text)) : of([]),
         this.liquidTarget$ ? this.liquidTarget$.pipe(startWith(null)) : of(undefined),
+        this.getPageChanges$(),
       ]).pipe(
         map((results) => ({ text, walletAvailable, results })),
       )),
@@ -236,14 +241,24 @@ export class CommandPaletteComponent implements OnInit, OnDestroy {
 
   private openSearch(searchText: string): void {
     this.error = '';
+    this.openingSearch = searchText;
     this.subscriptions.add((this.liquidTarget$ || this.searchService.resolve$(searchText)).subscribe((target) => {
       if (target) {
         this.activeModal.close(this.getUrl(target.url, target.id));
       } else {
+        this.openingSearch = '';
         this.error = $localize`:command-palette.open-error:Could not find a page for this search. Try again.`;
         this.cd.markForCheck();
       }
     }));
+  }
+
+  private getPageChanges$(): Observable<unknown> {
+    return merge(
+      this.stateService.chainTip$,
+      this.stateService.viewedBlock$,
+      this.stateService.markBlock$.pipe(map(({ blockHeight }) => blockHeight), distinctUntilChanged()),
+    );
   }
 
   private delayRequest$<T>(request$: Observable<T>): Observable<T | null> {
@@ -394,7 +409,7 @@ export class CommandPaletteComponent implements OnInit, OnDestroy {
     const [, page, id] = path.split('/');
 
     if (page === 'block' && id) {
-      const block = [this.stateService.viewedBlock, ...this.stateService.blocks].find((item) => item?.id === id || item?.height.toString() === id);
+      const block = [this.stateService.viewedBlock$.value, ...this.stateService.blocks].find((item) => item?.id === id || item?.height.toString() === id);
       return this.getBlockActions(block?.id || id, block?.height);
     }
     if (page === 'tx') {

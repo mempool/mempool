@@ -69,7 +69,7 @@
                 <ngb-highlight class="result-label" [result]="item.label" [term]="item.term || ''"></ngb-highlight>
               }
               <span class="result-sub">
-                @if (item === copiedItem) {
+                @if (copiedItem && item.copy === copiedItem.copy) {
                   <ng-container i18n="command-palette.copied">Copied</ng-container>
                 } @else {
                   {{ item.sub }}
@@ -83,6 +83,9 @@
               </span>
               @if (item.key) {
                 <kbd>{{ item.key }}</kbd>
+              }
+              @if (item.search && item.search === openingSearch) {
+                <span class="spinner-border spinner-border-sm" aria-hidden="true"></span>
               }
             </button>
           }
@@ -105,7 +108,7 @@
         <div class="message">{{ error }}</div>
       } @else if (copiedItem) {
         <span class="visually-hidden" i18n="command-palette.copied">Copied</span>
-      } @else if (loadingLightning) {
+      } @else if (loadingLightning || (openingSearch && activeItem?.search === openingSearch)) {
         <span class="visually-hidden" i18n="loading">Loading...</span>
       } @else if (items.length) {
         <span class="visually-hidden" i18n="command-palette.result-count">Results: {{ items.length }}</span>

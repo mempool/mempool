@@ -109,6 +109,9 @@ export class SearchService {
   }
 
   getMiningPools$(): Observable<SearchPool[]> {
+    if (this.network === 'liquid' || this.network === 'liquidtestnet') {
+      return of([]);
+    }
     return this.pools.length ? of(this.pools) : combineLatest([
       this.apiService.listPools$(undefined),
       this.apiService.listPools$('1y')
