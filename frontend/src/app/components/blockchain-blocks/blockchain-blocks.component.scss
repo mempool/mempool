@@ -243,6 +243,24 @@
   white-space: nowrap;
 }
 
+/* On the accelerator dashboard a block without accelerations is dimmed, as Mempool Goggles dims what it doesn't match */
+.bitcoin-block.no-accelerations {
+  box-shadow: inset 0 0 0 var(--block-size) color-mix(in srgb, var(--active-bg) 40%, transparent);
+
+  .block-body {
+    opacity: 0.75;
+  }
+}
+
+/* ...and one with accelerations is lit from inside: a purple light on its top and side */
+.bitcoin-block.has-accelerations::after {
+  background-image: radial-gradient(ellipse closest-side, color-mix(in srgb, var(--mainnet-alt) 46%, transparent), color-mix(in srgb, var(--mainnet-alt) 28%, transparent));
+}
+
+.bitcoin-block.has-accelerations::before {
+  background-image: radial-gradient(ellipse closest-side, color-mix(in srgb, var(--mainnet-alt) 21%, transparent), color-mix(in srgb, var(--mainnet-alt) 13%, transparent));
+}
+
 .time-ltr {
   .bitcoin-block {
     transform: scaleX(-1);
