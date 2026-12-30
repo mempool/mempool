@@ -1,7 +1,8 @@
 import { MempoolBlockDelta, MempoolBlockDeltaCompressed, MempoolDeltaChange, TransactionCompressed } from '../interfaces/websocket.interface';
 import { TransactionStripped } from '@interfaces/node-api.interface';
 import { AmountShortenerPipe } from '@app/shared/pipes/amount-shortener.pipe';
-import { Router, ActivatedRoute } from '@angular/router';
+import { DestroyRef } from '@angular/core';
+import { ActivatedRoute } from '@angular/router';
 const amountShortenerPipe = new AmountShortenerPipe();
 
 export function isMobile(): boolean {
@@ -226,19 +227,44 @@ export function sleep$(ms: number): Promise<void> {
   });
 }
 
-export function handleDemoRedirect(route: ActivatedRoute, router: Router) {
-  route.queryParams
+const DEFAULT_DEMO_DELAY_MS = 300_000; // 5 minutes
+const MIN_DEMO_DELAY_MS = 5_000; // 5 seconds
+const MAX_DEMO_DELAY_MS = 3_600_000; // 1 hour
+
+export function handleDemoRedirect(route: ActivatedRoute, destroyRef: DestroyRef): void {
+  let demoRedirectTimer: ReturnType<typeof setTimeout> | undefined;
+
+  const clearTimer = () => {
+    if (demoRedirectTimer !== undefined) {
+      clearTimeout(demoRedirectTimer);
+      demoRedirectTimer = undefined;
+    }
+  };
+
+  const subscription = route.queryParams
     .subscribe(params => {
+      clearTimer();
       if (params.next) {
         const path = ['/', '/acceleration', '/mining', '/lightning'];
         const index = path.indexOf(params.next);
         if (index >= 0) {
           const nextPath = path[(index + 1) % path.length];
-          setTimeout(() => { window.location.replace(`${params.next}?next=${nextPath}`); }, 15000);
+          // optional ?delay= query param (in seconds), clamped to sane bounds
+          const delaySeconds = parseInt(params.delay, 10);
+          const delayMs = Number.isFinite(delaySeconds)
+            ? Math.min(Math.max(delaySeconds * 1000, MIN_DEMO_DELAY_MS), MAX_DEMO_DELAY_MS)
+            : DEFAULT_DEMO_DELAY_MS;
+          demoRedirectTimer = setTimeout(() => {
+            const delayParam = Number.isFinite(delaySeconds) ? `&delay=${Math.round(delayMs / 1000)}` : '';
+            window.location.replace(`${path[index]}?next=${nextPath}${delayParam}`);
+          }, delayMs);
         }
       }
     }
   );
+
+  subscription.add(clearTimer);
+  destroyRef.onDestroy(() => subscription.unsubscribe());
 }
 
 // https://stackoverflow.com/a/60467595

@@ -1,7 +1,7 @@
-import { Component, OnInit } from '@angular/core';
+import { Component, DestroyRef, OnInit } from '@angular/core';
 import { StateService } from '@app/services/state.service';
 import { WebsocketService } from '@app/services/websocket.service';
-import { Router, ActivatedRoute } from '@angular/router';
+import { ActivatedRoute } from '@angular/router';
 import { handleDemoRedirect } from '@app/shared/common.utils';
 
 @Component({
@@ -17,7 +17,7 @@ export class GraphsComponent implements OnInit {
   constructor(
     public stateService: StateService,
     private websocketService: WebsocketService,
-    private router: Router,
+    private destroyRef: DestroyRef,
     private route: ActivatedRoute
   ) { }
 
@@ -28,6 +28,6 @@ export class GraphsComponent implements OnInit {
       this.flexWrap = true;
     }
 
-    handleDemoRedirect(this.route, this.router);
+    handleDemoRedirect(this.route, this.destroyRef);
   }
 }
