@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, HostBinding, NgZone, OnDestroy, OnInit } from '@angular/core';
 import { UntypedFormBuilder, UntypedFormGroup } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
-import { EChartsOption, PieSeriesOption } from '@app/graphs/echarts';
+import { EChartsOption, PieSeriesOption, echarts } from '@app/graphs/echarts';
 import { merge, Observable, Subscription } from 'rxjs';
 import { map, startWith, switchMap, shareReplay, tap } from 'rxjs/operators';
 import { SeoService } from '@app/services/seo.service';
@@ -214,7 +214,7 @@ export class Bip54CoinbaseGraphComponent implements OnInit, OnDestroy {
           },
           borderColor: '#000',
           formatter: () => {
-            const header = `<b style="color: white">${slice.name} (${share}%)</b><br>`;
+            const header = `<b style="color: white">${echarts.format.encodeHTML(slice.name)} (${share}%)</b><br>`;
             if (!slice.adopted) {
               // no block count here: the line above already says the pool mines none, so a
               // number underneath reads as a BIP-54 count
