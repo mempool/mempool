@@ -919,6 +919,24 @@ th {
 .locktime { color: #ff8c00 }
 .reserved { color: #ff8c00 }
 
+:root {
+  --op-push: var(--primary);
+  --op-stack: var(--red);
+  --op-arith: var(--green);
+  --op-compare: color-mix(in srgb, var(--info) 55%, black);
+  --op-crypto: var(--tertiary);
+  --op-flow: var(--orange);
+  --op-locktime: color-mix(in srgb, var(--yellow) 60%, black);
+  --op-disabled: var(--grey);
+  --op-invalid: var(--grey);
+}
+
+@each $category in push, stack, arith, compare, crypto, flow, locktime, disabled, invalid {
+  .op-#{$category} {
+    --op-color: var(--op-#{$category});
+  }
+}
+
 .shortable-address {
   font-family: monospace;
 }
