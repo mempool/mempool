@@ -78,7 +78,7 @@
     "@fortawesome/free-solid-svg-icons": "~6.7.2",
     "@ng-bootstrap/ng-bootstrap": "^19.0.0",
     "@noble/hashes": "2.5.0",
-    "@noble/secp256k1": "^3.2.0",
+    "@noble/secp256k1": "^3.3.0",
     "@scure/base": "2.5.1",
     "@scure/bip32": "2.5.0",
     "@scure/btc-signer": "2.5.0",
