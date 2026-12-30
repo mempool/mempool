@@ -222,11 +222,11 @@
             <tbody>
               <tr>
                 <td i18n="block.size">Size</td>
-                <td [innerHTML]="'&lrm;' + (tx.size | bytes: 2)"></td>
+                <td><span [innerHTML]="'&lrm;' + (tx.size | bytes: 2)" [ngbTooltip]="tx.size >= 1000 ? '&lrm;' + (tx.size | number) + ' B' : null" [attr.tabindex]="tx.size >= 1000 ? 0 : null" triggers="hover focus"></span></td>
               </tr>
               <tr>
                 <td i18n="transaction.vsize|Transaction Virtual Size">Virtual size</td>
-                <td [innerHTML]="'&lrm;' + (tx.weight / 4 | vbytes: 2)"></td>
+                <td><span [innerHTML]="'&lrm;' + (tx.weight / 4 | vbytes: 2)" [ngbTooltip]="tx.weight / 4 >= 1000 ? '&lrm;' + (tx.weight / 4 | number: '1.0-2') + ' vB' : null" [attr.tabindex]="tx.weight / 4 >= 1000 ? 0 : null" triggers="hover focus"></span></td>
               </tr>
               <tr *ngIf="adjustedVsize != null">
                 <td><ng-container i18n="transaction.adjusted-vsize|Transaction Adjusted VSize">Adjusted vsize</ng-container>
@@ -234,11 +234,11 @@
                     <fa-icon [icon]="['fas', 'info-circle']" [fixedWidth]="true"></fa-icon>
                   </a>
                 </td>
-                <td [innerHTML]="'&lrm;' + (adjustedVsize | vbytes: 2)"></td>
+                <td><span [innerHTML]="'&lrm;' + (adjustedVsize | vbytes: 2)" [ngbTooltip]="adjustedVsize >= 1000 ? '&lrm;' + (adjustedVsize | number: '1.0-2') + ' vB' : null" [attr.tabindex]="adjustedVsize >= 1000 ? 0 : null" triggers="hover focus"></span></td>
               </tr>
               <tr>
                 <td i18n="block.weight">Weight</td>
-                <td [innerHTML]="'&lrm;' + (tx.weight | wuBytes: 2)"></td>
+                <td><span [innerHTML]="'&lrm;' + (tx.weight | wuBytes: 2)" [ngbTooltip]="tx.weight >= 1000 ? '&lrm;' + (tx.weight | number) + ' WU' : null" [attr.tabindex]="tx.weight >= 1000 ? 0 : null" triggers="hover focus"></span></td>
               </tr>
             </tbody>
           </table>
