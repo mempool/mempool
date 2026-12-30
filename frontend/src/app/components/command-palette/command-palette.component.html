@@ -1,0 +1,129 @@
+@if (showHelp) {
+  <div class="help-header">
+    <h2 id="command-palette-title" class="help-title" i18n="command-palette.keyboard-shortcuts">Keyboard Shortcuts</h2>
+    <button #closeHelp type="button" class="key-button" (click)="close()" aria-label="Close" i18n-aria-label="command-palette.close"><kbd>esc</kbd></button>
+  </div>
+  <div class="help-body">
+    @for (group of shortcuts; track group.title) {
+      <h3 class="group-title">{{ group.title }}</h3>
+      @for (row of group.rows; track row.label) {
+        <div class="help-row">
+          <span>{{ row.label }}</span>
+          <span class="keys">
+            @for (key of row.keys; track key) {
+              <kbd>{{ key }}</kbd>
+            }
+          </span>
+        </div>
+      }
+    }
+  </div>
+} @else {
+  <h2 id="command-palette-title" class="visually-hidden" i18n="search-form.search-title">Search</h2>
+  <div class="search-field">
+    <input
+      #searchInput
+      ngbAutofocus
+      type="text"
+      class="form-control"
+      role="combobox"
+      aria-expanded="true"
+      aria-autocomplete="list"
+      aria-controls="command-palette-results"
+      aria-labelledby="command-palette-title"
+      [attr.aria-activedescendant]="activeItem ? 'command-palette-item-' + activeItem.index : null"
+      autocomplete="off"
+      spellcheck="false"
+      [value]="text"
+      (input)="onInput(searchInput.value)"
+      placeholder="Search or type a command"
+      i18n-placeholder="command-palette.placeholder">
+    <button type="button" class="key-button" (click)="close()" aria-label="Close" i18n-aria-label="command-palette.close"><kbd>esc</kbd></button>
+  </div>
+
+  <div class="results">
+    <div id="command-palette-results" role="listbox" aria-labelledby="command-palette-title">
+      @for (group of groups; track group.title) {
+        <div role="group" [attr.aria-label]="group.title">
+          <div class="group-title" aria-hidden="true">{{ group.title }}</div>
+          @for (item of group.items; track item.index) {
+            <button
+              type="button"
+              class="result"
+              role="option"
+              tabindex="-1"
+              [id]="'command-palette-item-' + item.index"
+              [class.active]="item === activeItem"
+              [attr.aria-selected]="item === activeItem"
+              [attr.aria-disabled]="item.disabled || null"
+              (mousemove)="activeItem = item"
+              (click)="activate(item, $event.metaKey || $event.ctrlKey)">
+              @if (item.poolSlug) {
+                <app-mining-pool [slug]="item.poolSlug" [name]="item.label" [searchText]="item.term" logoStyle="margin-inline-end: 12px;"></app-mining-pool>
+              } @else {
+                @if (item.svg) {
+                  <app-svg-images class="result-icon" [name]="item.svg" width="16" height="16" [viewBox]="item.viewBox" aria-hidden="true"></app-svg-images>
+                } @else if (item.icon) {
+                  <fa-icon class="result-icon" [icon]="['fas', $any(item.icon)]"></fa-icon>
+                }
+                <ngb-highlight class="result-label" [result]="item.label" [term]="item.term || ''"></ngb-highlight>
+              }
+              <span class="result-sub">
+                @if (copiedItem && item.copy === copiedItem.copy) {
+                  <ng-container i18n="command-palette.copied">Copied</ng-container>
+                } @else {
+                  {{ item.sub }}
+                }
+                @if (item.inactive) {
+                  @if (item.sub) {
+                    <ng-container>&middot;&ngsp;</ng-container>
+                  }
+                  <ng-container i18n="status.inactive">Inactive</ng-container>
+                }
+              </span>
+              @if (item.key) {
+                <kbd>{{ item.key }}</kbd>
+              }
+              @if (item.search && item.search === openingSearch) {
+                <span class="spinner-border spinner-border-sm" aria-hidden="true"></span>
+              }
+            </button>
+          }
+        </div>
+      }
+    </div>
+    @if (loadingLightning) {
+      <div aria-hidden="true">
+        <div class="group-title" i18n="search.lightning-nodes">Lightning Nodes</div>
+        @for (width of [112, 84, 128]; track width) {
+          <div class="result">
+            <span class="skeleton-loader" [style.width.px]="width"></span>
+            <span class="skeleton-loader" [style.width.px]="96"></span>
+          </div>
+        }
+      </div>
+    }
+    <div role="status">
+      @if (error) {
+        <div class="message">{{ error }}</div>
+      } @else if (copiedItem) {
+        <span class="visually-hidden" i18n="command-palette.copied">Copied</span>
+      } @else if (loadingLightning || (openingSearch && activeItem?.search === openingSearch)) {
+        <span class="visually-hidden" i18n="loading">Loading...</span>
+      } @else if (items.length) {
+        <span class="visually-hidden" i18n="command-palette.result-count">Results: {{ items.length }}</span>
+      } @else if (!pending) {
+        <div class="message" i18n="command-palette.no-results">Nothing matches this search. Check for missing characters and try again.</div>
+      }
+    </div>
+  </div>
+
+  <div class="footer-keys">
+    <span class="keys"><kbd>↑</kbd><kbd>↓</kbd> <ng-container i18n="command-palette.move">Move</ng-container></span>
+    <span class="keys"><kbd>↵</kbd> <ng-container i18n="command-palette.open">Open</ng-container></span>
+    @if (!activeItem?.disabled && (activeItem?.url || activeItem?.href)) {
+      <span class="keys"><kbd>{{ newTabKey }}</kbd> <ng-container i18n="command-palette.new-tab">New tab</ng-container></span>
+    }
+    <button type="button" class="key-button help-button" (click)="openHelp()"><ng-container i18n="command-palette.shortcuts">Shortcuts</ng-container> <kbd>?</kbd></button>
+  </div>
+}

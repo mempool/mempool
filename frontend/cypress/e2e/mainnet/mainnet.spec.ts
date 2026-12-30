@@ -119,6 +119,35 @@ describe('Mainnet', () => {
       cy.get('.tooltip-inner').should('be.visible');
     });
 
+    describe('command palette', () => {
+      const pressShortcut = () => {
+        const isMac = Cypress.platform === 'darwin';
+        cy.get('body').trigger('keydown', { key: 'k', metaKey: isMac, ctrlKey: !isMac });
+      };
+
+      it('opens a block by height and closes with the shortcut', () => {
+        cy.visit('/');
+        cy.waitForSkeletonGone();
+        pressShortcut();
+        cy.get('app-command-palette input').should('be.focused').type('1000{enter}');
+        cy.get('app-command-palette').should('not.exist');
+        cy.url().should('include', '/block/');
+        cy.get('h1').should('contain', '1000');
+
+        pressShortcut();
+        cy.get('app-command-palette').contains('.result', 'Older block').should('contain', '999');
+        pressShortcut();
+        cy.get('app-command-palette').should('not.exist');
+      });
+
+      it('does not open on the status page', () => {
+        cy.visit('/status');
+        cy.get('#mempool-block-0').should('be.visible');
+        pressShortcut();
+        cy.get('app-command-palette').should('not.exist');
+      });
+    });
+
     describe('search', () => {
       it('allows searching for partial Bitcoin addresses', () => {
         cy.visit('/');

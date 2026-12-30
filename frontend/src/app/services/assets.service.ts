@@ -239,12 +239,12 @@ export class AssetsService {
         return this.electrsApiService.getLiquidAssetRegistry$(searchText).pipe(
           map((asset) => {
             if (asset.name || asset.ticker || asset.precision != null) {
-              this.assetsMinimalCache[asset.asset_id] = [asset.entity?.domain || asset.domain || null, asset.ticker, asset.name, asset.precision || 0];
+              this.assetsMinimalCache[lowerSearchText] = [asset.entity?.domain || asset.domain || null, asset.ticker, asset.name, asset.precision || 0];
               return [{
-                asset_id: asset.asset_id,
+                asset_id: lowerSearchText,
                 entity: asset.entity,
                 ticker: asset.ticker || '',
-                name: asset.name || asset.asset_id,
+                name: asset.name || lowerSearchText,
               }, ...assets];
             }
             return assets;

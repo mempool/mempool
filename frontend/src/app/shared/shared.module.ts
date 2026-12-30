@@ -60,6 +60,7 @@ import { BlockOverviewTooltipComponent } from '@components/block-overview-toolti
 import { BlockFiltersComponent } from '@components/block-filters/block-filters.component';
 import { AddressGroupComponent } from '@components/address-group/address-group.component';
 import { SearchFormComponent } from '@components/search-form/search-form.component';
+import { CommandPaletteComponent } from '@components/command-palette/command-palette.component';
 import { AddressLabelsComponent } from '@components/address-labels/address-labels.component';
 import { FooterComponent } from '@components/footer/footer.component';
 import { AssetComponent } from '@components/asset/asset.component';
@@ -233,6 +234,7 @@ import { GithubLogin } from '@components/github-login.component/github-login.com
     AddressTextComponent,
     TruncateComponent,
     SearchResultsComponent,
+    CommandPaletteComponent,
     TimestampComponent,
     ConfirmationsComponent,
     ToggleComponent,
@@ -389,6 +391,7 @@ import { GithubLogin } from '@components/github-login.component/github-login.com
     AddressTextComponent,
     TruncateComponent,
     SearchResultsComponent,
+    CommandPaletteComponent,
     TimestampComponent,
     ConfirmationsComponent,
     ToggleComponent,

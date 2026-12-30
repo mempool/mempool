@@ -218,6 +218,7 @@ export class StateService {
   isTabHidden$: Observable<boolean>;
 
   markBlock$ = new BehaviorSubject<MarkBlockState>({});
+  viewedBlock$ = new BehaviorSubject<BlockExtended | null>(null);
   keyNavigation$ = new Subject<KeyboardEvent>();
   searchText$ = new BehaviorSubject<string>('');
 
@@ -482,6 +483,10 @@ export class StateService {
     return this.env.LIGHTNING && this.lightningNetworks.includes(this.network);
   }
   get networkDisplayName(): string {
+    return this.getNetworkDisplayName(this.network);
+  }
+
+  getNetworkDisplayName(network: string): string {
     const labels: Record<string, string> = {
       '': 'Mainnet',
       'signet': 'Signet',
@@ -491,7 +496,7 @@ export class StateService {
       'liquid': 'Liquid',
       'liquidtestnet': 'Liquid Testnet',
     };
-    return labels[this.network] ?? this.network;
+    return labels[network] ?? network;
   }
   getHiddenProp(){
     const prefixes = ['webkit', 'moz', 'ms', 'o'];

@@ -49,6 +49,27 @@ form {
   .btn {
     width: 100px;
   }
+  .form-control {
+    text-overflow: ellipsis;
+    @media (min-width: 768px) and (hover: hover), (min-width: 768px) and (pointer: fine) {
+      padding-inline-end: 2.5rem;
+      &.ctrl-shortcut {
+        padding-inline-end: 3.5rem;
+      }
+    }
+  }
+}
+
+.shortcut-hint {
+  position: absolute;
+  top: 0;
+  inset-inline-end: 0.5rem;
+  line-height: 38px;
+  color: var(--grey);
+  pointer-events: none;
+  @media (max-width: 767.98px), (hover: none) and (pointer: coarse) {
+    display: none;
+  }
 }
 
 .spinner-border {

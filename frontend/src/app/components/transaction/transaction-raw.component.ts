@@ -106,7 +106,7 @@ export class TransactionRawComponent implements OnInit, OnDestroy {
         if (offline) {
           this.offlineMode = offline === 'true';
         }
-        if (txData && this.pushTxForm.get('txRaw').value && !this.transaction) {
+        if (txData && txData !== (this.psbt || this.rawHexTransaction)) {
           this.decodeTransaction();
         }
       }
