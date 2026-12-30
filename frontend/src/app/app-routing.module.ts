@@ -69,7 +69,7 @@ const testnet4Routes: Routes = browserWindowEnv.TESTNET4_ENABLED ? [
         data: { preload: true },
       },
       {
-        path: 'wallet',
+        path: 'widget/wallet',
         children: [],
         component: AddressGroupComponent,
         data: {
