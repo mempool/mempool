@@ -105,6 +105,76 @@
   opacity: 0;
 }
 
+/* On the accelerator dashboard a block without pending accelerations is dimmed, as Mempool Goggles dims what it doesn't match */
+.mempool-block.no-accelerations {
+  box-shadow: inset 0 0 0 var(--block-size) color-mix(in srgb, var(--active-bg) 40%, transparent);
+
+  .block-body {
+    opacity: 0.75;
+  }
+}
+
+/* ...and the accelerator's sparkles after the number of a block's pending accelerations flash in the colours of an
+   accelerated transaction's arrow, as fast as it does, or keep one of them for a reader who asks for less motion */
+.accelerating {
+  display: inline-block;
+  width: 1.3em;
+  height: 1em;
+  margin-left: 0.3em;
+  vertical-align: -0.1em;
+  background-color: yellow;
+  -webkit-mask-image: url(/resources/mempool-accelerator-sparkles-light.svg);
+  mask-image: url(/resources/mempool-accelerator-sparkles-light.svg);
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-position: center;
+  mask-position: center;
+  -webkit-mask-size: contain;
+  mask-size: contain;
+  animation: accelerating 0.2s infinite;
+}
+
+@keyframes accelerating {
+  0% {
+    background-color: green;
+  }
+  50% {
+    background-color: yellow;
+  }
+  100% {
+    background-color: orange;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .accelerating {
+    animation: none;
+  }
+}
+
+/* ...and shows its transaction count again while the pointer is over it or the keyboard's focus is on it */
+.usual-line {
+  display: none;
+}
+
+.mempool-block:focus-within .accelerated-line {
+  display: none;
+}
+
+.mempool-block:focus-within .usual-line {
+  display: inline;
+}
+
+@media (hover: hover) {
+  .mempool-block:hover .accelerated-line {
+    display: none;
+  }
+
+  .mempool-block:hover .usual-line {
+    display: inline;
+  }
+}
+
 .black-background {
   background-color: var(--active-bg);
   z-index: 100;
