@@ -642,7 +642,9 @@ class NodesApi {
     if (/\.(onion|i2p)$/i.test(host) || (isIP(host) === 6 && /^fc[0-9a-f]{2}:/i.test(host))) {
       return 'darknet';
     }
-    return isIP(host) ? 'clearnet' : null;
+    // Nodes can also announce a DNS hostname (BOLT 7); a numeric last label would be a malformed IPv4
+    const isHostname = host.length <= 255 && /^([a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9_])?\.)+(?!\d+$)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/i.test(host);
+    return isIP(host) || isHostname ? 'clearnet' : null;
   }
 
   public async $getNodesPerCountry(countryId: string) {

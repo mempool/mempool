@@ -10286,7 +10286,7 @@ export const restApiDocsData = [
     fragment: 'get-node-stats-per-network',
     title: 'GET Node Stats Per Network',
     description: {
-      default: '<p>Returns the number of active nodes, their channels and their capacity, split by the networks the nodes announce: clearnet only (IPv4, IPv6), darknet only (Tor, I2P), both, or no address at all. Channels and capacity are counted for each of the two nodes of a channel. Capacity figures are in satoshis.</p>'
+      default: '<p>Returns the number of active nodes, their channels and their capacity, split by the networks the nodes announce: clearnet only (IPv4, IPv6, DNS hostname), darknet only (Tor, I2P, cjdns), both, or no address at all. Channels and capacity are counted for each of the two nodes of a channel. Capacity figures are in satoshis.</p>'
     },
     urlString: '/v1/lightning/nodes/networks',
     showConditions: lightningNetworks,
