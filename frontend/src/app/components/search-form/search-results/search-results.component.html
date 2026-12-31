@@ -1,4 +1,4 @@
-<div class="dropdown-menu show" *ngIf="results" [hidden]="!resultsFlattened.length">
+<div class="dropdown-menu show" *ngIf="results" [hidden]="!resultsFlattened.length && !results.contains?.needsPlan">
   <ng-template [ngIf]="results.blockHeight">
     <div class="card-title" i18n="search.bitcoin-block-height">{{ networkName }} Block Height</div>
     <button (click)="clickItem(0)" [class.active]="0 === activeIdx" type="button" role="option" class="dropdown-item">
@@ -90,12 +90,13 @@
     </ng-template>
   </ng-template>
   <ng-container *ngIf="results.contains as contains">
-    <div *ngIf="containsRows.length || results.addresses.length" class="card-title text-break" i18n="search.addresses-containing">Addresses containing "{{ contains.letters }}" ({{ contains.count | number }})</div>
+    <div *ngIf="contains.count && (containsRows.length || results.addresses.length)" class="card-title text-break" i18n="search.addresses-containing">Addresses containing "{{ contains.letters }}" ({{ contains.count | number }})</div>
     <ng-template ngFor [ngForOf]="containsRows" let-address let-i="index">
       <button (click)="clickItem(containsStart + i)" [class.active]="containsStart + i === activeIdx" type="button" role="option" class="dropdown-item text-wrap text-break">
         <ngb-highlight [result]="address" [term]="contains.letters"></ngb-highlight>
       </button>
     </ng-template>
+    <a *ngIf="contains.needsPlan" class="dropdown-item text-wrap" routerLink="/sponsor" i18n="search.address-search-needs-plan">Find addresses containing "{{ contains.letters }}" with a paid plan</a>
   </ng-container>
 </div>
 

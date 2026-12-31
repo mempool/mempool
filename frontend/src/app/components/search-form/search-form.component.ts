@@ -3,9 +3,11 @@ import { UntypedFormBuilder, UntypedFormGroup, Validators } from '@angular/forms
 import { EventType, NavigationStart, Router } from '@angular/router';
 import { AssetsService } from '@app/services/assets.service';
 import { Env, StateService } from '@app/services/state.service';
-import { Observable, of, Subject, zip, BehaviorSubject, combineLatest, timer } from 'rxjs';
+import { Observable, of, Subject, zip, BehaviorSubject, combineLatest, throwError, timer } from 'rxjs';
 import { debounceTime, distinctUntilChanged, switchMap, catchError, map, startWith, shareReplay, tap } from 'rxjs/operators';
-import { ElectrsApiService } from '@app/services/electrs-api.service';
+import { AddressContainsResult, ElectrsApiService } from '@app/services/electrs-api.service';
+import { ServicesApiServices } from '@app/services/services-api.service';
+import { StorageService } from '@app/services/storage.service';
 import { RelativeUrlPipe } from '@app/shared/pipes/relative-url/relative-url.pipe';
 import { ApiService } from '@app/services/api.service';
 import { SearchResultsComponent } from '@components/search-form/search-results/search-results.component';
@@ -29,6 +31,8 @@ export class SearchFormComponent implements OnInit {
   typeAhead$: Observable<any>;
   searchForm: UntypedFormGroup;
   dropdownHidden = false;
+  /** The last site pass refused even after asking for a new one; null before any. */
+  private refusedPass: string | undefined | null = null;
 
   @HostListener('document:click', ['$event'])
   onDocumentClick(event) {
@@ -64,6 +68,8 @@ export class SearchFormComponent implements OnInit {
     private stateService: StateService,
     private electrsApiService: ElectrsApiService,
     private apiService: ApiService,
+    private servicesApiService: ServicesApiServices,
+    private storageService: StorageService,
     private relativeUrlPipe: RelativeUrlPipe,
     private elementRef: ElementRef
   ) {
@@ -235,7 +241,7 @@ export class SearchFormComponent implements OnInit {
       const contains$ = this.stateService.networkChanged$.pipe(
         startWith(this.network),
         distinctUntilChanged(),
-        switchMap(() => this.stateService.isLiquid() ? of(null) : combineLatest([
+        switchMap(() => this.stateService.isLiquid() || (this.env.OFFICIAL_MEMPOOL_SPACE && this.network) ? of(null) : combineLatest([
           results$,
           searchControl.valueChanges.pipe(startWith(searchControl.value)),
         ]).pipe(
@@ -249,8 +255,8 @@ export class SearchFormComponent implements OnInit {
           distinctUntilChanged(),
           // Cancel immediately on edits, but keep the previous answer during the debounce and request.
           switchMap(letters => !letters ? of(null) : timer(200).pipe(
-            switchMap(() => this.electrsApiService.getAddressesContaining$(letters)),
-            map(answer => answer.count ? { ...answer, letters } : null),
+            switchMap(() => this.getAddressesContaining$(letters)),
+            map(answer => !answer ? { letters, addresses: [], needsPlan: true } : answer.count ? { ...answer, letters } : null),
             catchError(() => of(null)),
           )),
           startWith(null),
@@ -261,6 +267,39 @@ export class SearchFormComponent implements OnInit {
         map(([result, contains]) => ({ ...result, contains: result.hashQuickMatch || !result.searchText ? null : contains })),
       );
     }
+  }
+
+  /** On mempool.space this is for paid plans: null when the user has none. Searches again when the account changes. */
+  private getAddressesContaining$(letters: string): Observable<AddressContainsResult | null> {
+    if (!this.env.OFFICIAL_MEMPOOL_SPACE) {
+      return this.electrsApiService.getAddressesContaining$(letters);
+    }
+    const nothing: AddressContainsResult = { count: 0, addresses: [], height: 0 };
+    return this.servicesApiService.userSubject$.pipe(
+      distinctUntilChanged((a, b) => a?.sitePass === b?.sitePass && a?.subscription_tag === b?.subscription_tag),
+      switchMap(user => {
+        if (!user) {
+          // A signed-in user whose account didn't load may well have a plan.
+          return of(this.storageService.getAuth() ? nothing : null);
+        }
+        if (user.subscription_tag === 'free') {
+          return of(null);
+        }
+        const search$ = user.sitePass ? this.electrsApiService.getAddressesContaining$(letters, user.sitePass) : throwError(() => ({ status: 403 }));
+        return search$.pipe(
+          catchError(error => {
+            if (error.status !== 403 || user.sitePass === this.refusedPass) {
+              return of(nothing);
+            }
+            // The pass lasts a day, and this page may have been open for longer. A new one arrives through userSubject$.
+            return this.servicesApiService.refreshUserInfo$().pipe(map(() => {
+              this.refusedPass = user.sitePass;
+              return nothing;
+            }));
+          }),
+        );
+      }),
+    );
   }
 
   handleKeyDown($event): void {

@@ -64,6 +64,7 @@ __WALLET_ENABLED__=${WALLET_ENABLED:=false}
 __WALLET_NAV_ENABLED__=${WALLET_NAV_ENABLED:=false}
 __WALLET_REQUIRES_INVITE__=${WALLET_REQUIRES_INVITE:=false}
 __STRATUM_ENABLED__=${STRATUM_ENABLED:=false}
+# Needs a proxy in front that sends /api/v2/address-contains to an indexer with that route
 __ADDRESS_CONTAINS_SEARCH__=${ADDRESS_CONTAINS_SEARCH:=false}
 
 # Export as environment variables to be used by envsubst

@@ -83,6 +83,9 @@ export class SearchResultsComponent implements OnChanges {
         this.prev();
         break;
       case 'Enter':
+        if (event.target instanceof HTMLAnchorElement) {
+          return;
+        }
         event.preventDefault();
         if (this.activeIdx === -1 && !this.containsStart && this.containsRows.length) {
           return;
