@@ -3,8 +3,8 @@ import { UntypedFormBuilder, UntypedFormGroup, Validators } from '@angular/forms
 import { EventType, NavigationStart, Router } from '@angular/router';
 import { AssetsService } from '@app/services/assets.service';
 import { Env, StateService } from '@app/services/state.service';
-import { Observable, of, Subject, zip, BehaviorSubject, combineLatest } from 'rxjs';
-import { debounceTime, distinctUntilChanged, switchMap, catchError, map, startWith,  tap } from 'rxjs/operators';
+import { Observable, of, Subject, zip, BehaviorSubject, combineLatest, timer } from 'rxjs';
+import { debounceTime, distinctUntilChanged, switchMap, catchError, map, startWith, shareReplay, tap } from 'rxjs/operators';
 import { ElectrsApiService } from '@app/services/electrs-api.service';
 import { RelativeUrlPipe } from '@app/shared/pipes/relative-url/relative-url.pipe';
 import { ApiService } from '@app/services/api.service';
@@ -96,7 +96,8 @@ export class SearchFormComponent implements OnInit {
       searchText: ['', Validators.required],
     });
 
-    const searchText$ = this.searchForm.get('searchText').valueChanges
+    const searchControl = this.searchForm.get('searchText');
+    const searchText$ = searchControl.valueChanges
     .pipe(
       map((text) => {
         return text.trim();
@@ -228,6 +229,38 @@ export class SearchFormComponent implements OnInit {
           };
         })
       );
+
+    if (this.env.ADDRESS_CONTAINS_SEARCH) {
+      const results$ = this.typeAhead$.pipe(shareReplay({ bufferSize: 1, refCount: true }));
+      const contains$ = this.stateService.networkChanged$.pipe(
+        startWith(this.network),
+        distinctUntilChanged(),
+        switchMap(() => this.stateService.isLiquid() ? of(null) : combineLatest([
+          results$,
+          searchControl.valueChanges.pipe(startWith(searchControl.value)),
+        ]).pipe(
+          map(([result, value]) => {
+            const text = value.trim();
+            if (result.hashQuickMatch || !/^[a-zA-Z0-9]{1,90}$/.test(text)) {
+              return null;
+            }
+            return result.otherNetworks.some(({ address, network }) => isValidAddress(address, network)) ? null : text;
+          }),
+          distinctUntilChanged(),
+          // Cancel immediately on edits, but keep the previous answer during the debounce and request.
+          switchMap(letters => !letters ? of(null) : timer(200).pipe(
+            switchMap(() => this.electrsApiService.getAddressesContaining$(letters)),
+            map(answer => answer.count ? { ...answer, letters } : null),
+            catchError(() => of(null)),
+          )),
+          startWith(null),
+        )),
+      );
+
+      this.typeAhead$ = combineLatest([results$, contains$]).pipe(
+        map(([result, contains]) => ({ ...result, contains: result.hashQuickMatch || !result.searchText ? null : contains })),
+      );
+    }
   }
 
   handleKeyDown($event): void {

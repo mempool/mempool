@@ -39,5 +39,6 @@
   "ACCELERATOR_BUTTON": true,
   "PUBLIC_ACCELERATIONS": false,
   "STRATUM_ENABLED": false,
+  "ADDRESS_CONTAINS_SEARCH": false,
   "SERVICES_API": "https://mempool.space/api/v1/services"
 }

@@ -1,4 +1,4 @@
-<div class="dropdown-menu show" *ngIf="results" [hidden]="!results.hashQuickMatch && !results.otherNetworks.length && !results.addresses.length && !results.nodes.length && !results.channels.length && !results.liquidAssets.length && !results.pools.length">
+<div class="dropdown-menu show" *ngIf="results" [hidden]="!resultsFlattened.length">
   <ng-template [ngIf]="results.blockHeight">
     <div class="card-title" i18n="search.bitcoin-block-height">{{ networkName }} Block Height</div>
     <button (click)="clickItem(0)" [class.active]="0 === activeIdx" type="button" role="option" class="dropdown-item">
@@ -89,6 +89,14 @@
       </button>
     </ng-template>
   </ng-template>
+  <ng-container *ngIf="results.contains as contains">
+    <div *ngIf="containsRows.length || results.addresses.length" class="card-title text-break" i18n="search.addresses-containing">Addresses containing "{{ contains.letters }}" ({{ contains.count | number }})</div>
+    <ng-template ngFor [ngForOf]="containsRows" let-address let-i="index">
+      <button (click)="clickItem(containsStart + i)" [class.active]="containsStart + i === activeIdx" type="button" role="option" class="dropdown-item text-wrap text-break">
+        <ngb-highlight [result]="address" [term]="contains.letters"></ngb-highlight>
+      </button>
+    </ng-template>
+  </ng-container>
 </div>
 
 <ng-template #goTo let-x i18n="search.go-to">Go to "{{ x }}"</ng-template>
