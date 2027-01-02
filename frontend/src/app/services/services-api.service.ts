@@ -22,6 +22,7 @@ export interface IUser {
   countryCode: string | null;
   imageMd5: string;
   ogRank: number | null;
+  sitePass?: string;
 }
 
 @Injectable({

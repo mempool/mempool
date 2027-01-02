@@ -91,6 +91,7 @@ export interface Env {
   GIT_COMMIT_HASH_MEMPOOL_SPACE?: string;
   PACKAGE_JSON_VERSION_MEMPOOL_SPACE?: string;
   STRATUM_ENABLED: boolean;
+  ADDRESS_CONTAINS_SEARCH: boolean;
   SERVICES_API?: string;
   TWIDGET_API?: string;
   customize?: Customization;
@@ -142,6 +143,7 @@ const defaultEnv: Env = {
   'WALLET_NAV_ENABLED': false,
   'WALLET_REQUIRES_INVITE': false,
   'STRATUM_ENABLED': false,
+  'ADDRESS_CONTAINS_SEARCH': false,
   'SERVICES_API': 'https://mempool.space/api/v1/services',
   'TWIDGET_API': 'https://mempool.ninja',
   'PROD_DOMAINS': [],

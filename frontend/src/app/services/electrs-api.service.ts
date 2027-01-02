@@ -6,6 +6,12 @@ import { StateService } from '@app/services/state.service';
 import { BlockExtended } from '@interfaces/node-api.interface';
 import { calcScriptHash$ } from '@app/bitcoin.utils';
 
+export interface AddressContainsResult {
+  count: number;
+  addresses: string[];
+  height: number;
+}
+
 @Injectable({
   providedIn: 'root'
 })
@@ -305,5 +311,10 @@ export class ElectrsApiService {
       prefix = prefix.toLowerCase();
     }
     return this.httpClient.get<string[]>(this.apiBaseUrl + this.apiBasePath + '/api/address-prefix/' + prefix);
+  }
+
+  getAddressesContaining$(letters: string, sitePass?: string): Observable<AddressContainsResult> {
+    const headers = sitePass ? { Authorization: `Bearer ${sitePass}` } : undefined;
+    return this.httpClient.get<AddressContainsResult>(this.apiBaseUrl + this.apiBasePath + '/api/v2/address-contains/' + letters, { headers });
   }
 }
