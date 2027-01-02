@@ -153,6 +153,7 @@ describe('Mempool Backend Config', () => {
       expect(config.MEMPOOL_SERVICES).toStrictEqual({
         API: '',
         ACCELERATIONS: false,
+        FIAT_PRICES: false,
       });
 
       expect(config.REDIS).toStrictEqual({

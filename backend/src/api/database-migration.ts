@@ -8,7 +8,7 @@ import { INDEXING_PRESETS } from '../repositories/FlagValueRepository';
 import { RowDataPacket } from 'mysql2';
 
 class DatabaseMigration {
-  private static currentVersion = 116;
+  private static currentVersion = 117;
   private queryTimeout = 3600_000;
   private statisticsAddedIndexed = false;
   private uniqueLogs: string[] = [];
@@ -1297,6 +1297,15 @@ class DatabaseMigration {
         }
       }
       await this.updateToSchemaVersion(116);
+    }
+
+    if (databaseSchemaVersion < 117) {
+      const mainCurrencies = ['USD', 'EUR', 'GBP', 'CAD', 'CHF', 'AUD', 'JPY'];
+      const additionalCurrencies = ['BGN', 'BRL', 'CNY', 'CZK', 'DKK', 'HKD', 'HRK', 'HUF', 'IDR', 'ILS', 'INR', 'ISK', 'KRW', 'MXN', 'MYR', 'NOK', 'NZD', 'PHP', 'PLN', 'RON', 'RUB', 'SEK', 'SGD', 'THB', 'TRY', 'ZAR'];
+      const columns = mainCurrencies.map(currency => `MODIFY \`${currency}\` double DEFAULT "0"`)
+        .concat(additionalCurrencies.map(currency => `MODIFY \`${currency}\` double DEFAULT "-1"`));
+      await this.$executeQuery(`ALTER TABLE \`prices\` ${columns.join(', ')}`);
+      await this.updateToSchemaVersion(117);
     }
   }
 

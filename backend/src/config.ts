@@ -157,6 +157,7 @@ interface IConfig {
   MEMPOOL_SERVICES: {
     API: string;
     ACCELERATIONS: boolean;
+    FIAT_PRICES: boolean;
   },
   REDIS: {
     ENABLED: boolean;
@@ -334,6 +335,7 @@ const defaults: IConfig = {
   'MEMPOOL_SERVICES': {
     'API': '',
     'ACCELERATIONS': false,
+    'FIAT_PRICES': false,
   },
   'REDIS': {
     'ENABLED': false,
